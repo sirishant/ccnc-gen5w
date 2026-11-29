@@ -149,6 +149,13 @@ final class EvData {
         int e = read(ELECTRIC_DTE), t = read(TOTAL_DTE);
         s.dte = e >= 0 ? e : t;
         s.tripUnit = read(TRIP_UNIT);
+        String dteSrc = "";
+        if (dev.ccnc.common.Creta.is()) {
+            // Creta fork: ELECTRIC_DTE stays 0 here (the screen showed 0 km); the range is in ADDED_DIST_DATC_OFF.
+            int packed = read(dev.ccnc.common.Creta.ADDED_DIST_DATC_OFF), off = read(dev.ccnc.common.Creta.DISPLAY_DTE_OFF);
+            s.dte = dev.ccnc.common.Creta.range(packed, off, s.tripUnit);
+            dteSrc = " (Creta 0x26=" + packed + " 0x27=" + off + " 0x9/0xb=" + e + "/" + t + ")";
+        }
         s.chargeState = read(CHARGE_STATE);
         s.remMin = read(CHARGING_REM_TIME);
         s.targetSlow = half(read(TARGET_SOC_SLOW));
@@ -169,7 +176,7 @@ final class EvData {
         s.depart = arr("getLastDepartTimeNClimateSet");
         s.offPeak = arr("getLastEconomicChargeTime");
         s.live = s.soc >= 0 || s.dte >= 0;
-        Log.i(TAG, "soc=" + s.soc + " dte=" + s.dte + " unit=" + s.tripUnit + " chg=" + s.chargeState + " rem=" + s.remMin
+        Log.i(TAG, "soc=" + s.soc + " dte=" + s.dte + dteSrc + " unit=" + s.tripUnit + " chg=" + s.chargeState + " rem=" + s.remMin
                 + " tgt=" + s.targetSlow + "/" + s.targetQuick + " fast=" + s.fast + " std=" + s.std + " odo=" + s.odo + " eco=" + s.eco
                 + " depart=" + java.util.Arrays.toString(s.depart) + " offpeak=" + java.util.Arrays.toString(s.offPeak));
         return s;

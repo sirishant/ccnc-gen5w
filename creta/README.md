@@ -18,6 +18,7 @@ generic, only acts when `dev.ccnc.common.Creta.is()` (ro.build.product starts wi
 | 11 | No SiriusXM, no ccNC Plug-in Hybrid on the Creta | radio `MainActivity`, home `AppRepo` | India FM / AM; an EV (no stock PHEV app either) |
 | 12 | Start-up chooser follows ACC (generic, upstream-able) | common `StartupScreen`, `StartupChooser`, home `StartupProfile` | 15 of 20 failed (logs 222-233): door wake at ACC 6, stock screen continues only at ACC 0; reopened on switch-off (7 / 255) |
 | 13 | EV Electricity Use from getDrivingHistory / getCO2Rdc on CAN DB generation < 2 (upstream-able) | ev `EvData.cretaEnergy` | The Creta reports generation 0; its stock EV3 (a.f.cu) uses those, the trip-sum flags ccNC read stay 0 (screen showed 0) |
+| 14 | EV range (ccNC EV and the Home EV card) from HEV flag ADDED_DIST_DATC_OFF (0x26): bits 8..23 = km, "--" while DISPLAY_DTE_OFF (0x27) is 1, miles when the trip unit is 2; logged as `ccncEv ... dte=N (Creta 0x26=... 0x27=... 0x9/0xb=...)` and `ccncHome ev card range=...` | common `Creta.range`, ev `EvData.snapshot`, home `HomeActivity.evTick` | The Creta never sends ELECTRIC_DTE / TOTAL_DTE (0x9 reads 0, 0xb 65535; no HEVService set for either in any log), so the screen showed 0 km. Its stock EV3 (a.f.g, ui.f.dW) takes the range from 0x26 this way; 32 EV3 log lines (19-26 Nov) give dte_cur = bits 8..23, and HSCAN ableDriveDistance (ev-routing-creta logs) reads the same km at the same charge |
 
 Dropped in 2.0.5.1: #1, the USM setters by name: upstream 2.0.5's `Usm.code()` reads every code from
 `IUSMService$Stub.TRANSACTION_<name>`, and the Creta's stub has all five setters (0xd5 FrontSeatHeatDrvStep, 0xd6 Ast,
@@ -39,7 +40,7 @@ welcome steps (shape-based, fit the Creta files), the no-`nemesis-d` change (ups
 Not carried: the AC charge-limit write through HEVManager (upstream shows the limits read-only).
 
 Build: `creta/private-assets.sh <unzipped upstream package>` once (e.g. `ext/ccnc-gen5w-store-2.0.5/extracted`), then
-`V=2.0.5.1 creta/build.sh`. The SmartControl rows can be checked with the host test of the 2.0.0.x branch
+`V=2.0.5.2 creta/build.sh` (2.0.5.2 = 2.0.5.1 + #14). The SmartControl rows can be checked with the host test of the 2.0.0.x branch
 (`creta-ccnc/ccnc-settings/test/smartcontrol.py`) against the car's HKMC_VehicleSetting and framework.
 The start-up profile screen (LivePatch consent step on SystemUI.odex) is upstream's; the tool leaves SystemUI stock if
 its code doesn't match exactly, and then the car's own start-up screen shows.

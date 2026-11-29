@@ -2,11 +2,11 @@
 # Creta fork: builds every app (car build, API 19), signs them with our own key, checks upstream's patch tool on the
 # Creta Electric's own stock files and makes the NEMESIS package
 #   livepatch/gen5w/dist/ccnc.creta-<V>-nemesis-package.zip   (and -nemesis.zip for a USB stick)
-#   V=2.0.5.1 creta/build.sh       (run creta/private-assets.sh once first: fonts/artwork/videos aren't in the repo)
+#   V=2.0.5.2 creta/build.sh       (run creta/private-assets.sh once first: fonts/artwork/videos aren't in the repo)
 # Environment (defaults for this machine): ANDROID_HOME, SIGN_KS (PKCS12), SIGN_PASS_FILE, SIGN_ALIAS, CRETA_READTEST
 # (the car's stock app copies), CRETA_FRAMEWORK (its framework odex files).
 set -euo pipefail
-V=${V:?set the package version, e.g. V=2.0.5.1 creta/build.sh}
+V=${V:?set the package version, e.g. V=2.0.5.2 creta/build.sh}
 R=$(cd "$(dirname "$0")/.." && pwd)
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 SIGN_KS=${SIGN_KS:-$HOME/hmg-private/keys/sirishant-app.p12}

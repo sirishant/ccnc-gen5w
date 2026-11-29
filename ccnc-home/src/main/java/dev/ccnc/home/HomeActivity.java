@@ -535,6 +535,14 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 int e = ((Number) g.invoke(m, 0x9)).intValue(), t = ((Number) g.invoke(m, 0xb)).intValue();
                 range = e >= 0 ? e : t;
                 unit = ((Number) g.invoke(m, 0xc)).intValue();
+                if (dev.ccnc.common.Creta.is()) {
+                    // Creta fork: ELECTRIC_DTE stays 0 here; the range is in ADDED_DIST_DATC_OFF (as ccNC EV, Creta.range).
+                    int packed = ((Number) g.invoke(m, dev.ccnc.common.Creta.ADDED_DIST_DATC_OFF)).intValue();
+                    int off = ((Number) g.invoke(m, dev.ccnc.common.Creta.DISPLAY_DTE_OFF)).intValue();
+                    range = dev.ccnc.common.Creta.range(packed, off, unit);
+                    String l = "ev card range=" + range + " (Creta 0x26=" + packed + " 0x27=" + off + " unit=" + unit + ")";
+                    if (!l.equals(lastEvLog)) { lastEvLog = l; android.util.Log.i("ccncHome", l); }
+                }
             } catch (Throwable ignored) { }
             final int fs = soc, fr = range;
             final boolean km = unit != 2;
@@ -543,6 +551,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         evHandler.postDelayed(this, 30000);
     } };
     private final Handler evHandler = new Handler();   // its own: drag-and-drop clears `handler`
+    private volatile String lastEvLog = "";
 
     @Override public void onSlotTapped(int slot, String kind) {
         if (kind.equals("weather")) onWeatherTapped();

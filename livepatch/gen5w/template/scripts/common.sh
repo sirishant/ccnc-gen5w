@@ -2,7 +2,10 @@
 # Shared by the ccNC for Gen5W scripts (full root, cwd = the package dir). mksh + toolbox only.
 export PATH=/data/nemesis/bin:/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 umask 022
-ID=ccnc.gen5w
+ID=ccnc.creta
+# Creta fork: this build is for the Hyundai Creta Electric India only (scripts/pre.sh refuses anything else).
+PRODUCT=SU2IEV.IND
+FIRMWARE=260430
 # file:package, Home last (it's the one people open first)
 APPS="settings:dev.ccnc.settings climate:dev.ccnc.climate media:dev.ccnc.media weather:dev.ccnc.weather phone:dev.ccnc.phone radio:dev.ccnc.radio voicememo:dev.ccnc.voicememo profile:dev.ccnc.profile ev:dev.ccnc.ev phev:dev.ccnc.phev navi:dev.ccnc.navi home:dev.ccnc.home"
 LISTENER=dev.ccnc.home/dev.ccnc.home.MediaNotificationBlocker

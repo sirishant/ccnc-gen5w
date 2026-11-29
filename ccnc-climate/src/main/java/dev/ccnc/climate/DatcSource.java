@@ -271,6 +271,7 @@ final class DatcSource implements Climate.Source {
     }
 
     private void send(Climate.State from, Climate.State to) {
+        if (dev.ccnc.common.Creta.is()) { sendCreta(from, to); return; }
         if (from.driverSeatHeat != to.driverSeatHeat || from.driverSeatVent != to.driverSeatVent)
             usm.setDriver(to.driverSeatHeat > 0 ? Usm.stateOf(true, to.driverSeatHeat) : Usm.stateOf(false, to.driverSeatVent));
         if (from.passengerSeatHeat != to.passengerSeatHeat || from.passengerSeatVent != to.passengerSeatVent)
@@ -328,6 +329,34 @@ final class DatcSource implements Climate.Source {
 
     /** Windshield-only air flow (status values 5 and 10; ccNC's popup uses 10). */
     static boolean isDefrost(int mode) { return mode == 5 || mode == 10; }
+
+    /**
+     * Creta fork: the Creta Electric's front climate as its own stock screen sends it (read test, 26 Nov 2026), and
+     * nothing that wasn't seen there:
+     *   A/C (0x9) 1 on / 0 off; SYNC (0x16) 2 on / 1 off (upstream's 1 turns Sync OFF here);
+     *   fan BLOWER_UP_DN (0x4) 1 up / 2 down, one press a step (the stock screen never sets a level);
+     *   modes BLOWER_MODE (0x6) 1 and 2 only; temperatures TEMP_DR_UPDN / TEMP_PS_UPDN (0x32 / 0x31) as upstream.
+     * Not sent here: OFF, AUTO, recirculation, defog, other modes (ClimateView doesn't offer them on this car), and
+     * seats and the wheel warmer (Equipment shows none: the seats are set by the car's own buttons).
+     * Each press first marks owner_press (OwnerPress) for HMG-API's climate-creta mod.
+     */
+    private void sendCreta(Climate.State from, Climate.State to) {
+        if (!frontControl) return;
+        if (from.ac != to.ac) press(C_AC, to.ac ? 1 : 0);
+        if (from.dual != to.dual) press(C_SYNC, to.dual ? 1 : 2);
+        int fan = (to.blower >= 1 ? to.blower : from.blower) - from.blower;
+        for (int i = 0; i < Math.min(Math.abs(fan), 8); i++) press(C_BLOWER_UP_DN, fan > 0 ? 1 : 2);
+        if (from.ccMode != to.ccMode && (to.ccMode == 1 || to.ccMode == 2)) press(C_BLOWER_MODE, to.ccMode);
+        int dr = Math.round((to.driverTemp - from.driverTemp) / 0.5f);
+        for (int i = 0; i < Math.min(Math.abs(dr), 8); i++) press(C_TEMP_DR_UPDN, dr > 0 ? 1 : 2);
+        int ps = Math.round((to.passengerTemp - from.passengerTemp) / 0.5f);
+        if (to.dual) for (int i = 0; i < Math.min(Math.abs(ps), 8); i++) press(C_TEMP_PS_UPDN, ps > 0 ? 1 : 2);
+    }
+
+    private boolean press(int control, int value) {
+        OwnerPress.mark(control, value);   // first, so climate-creta sees the owner before the car changes
+        return control(control, value);
+    }
 
     @Override public void start(Listener l) {
         this.listenerCb = l;

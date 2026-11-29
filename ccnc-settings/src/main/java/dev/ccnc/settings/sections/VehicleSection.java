@@ -52,7 +52,8 @@ public final class VehicleSection extends Section {
                 if (m.minor != minor || m.minor == 3324 && dkDone) continue;
                 Boolean ok = u.menuSupported(minor);
                 // stock check decides; if it can't run here, the stock getters' answers do
-                if (Boolean.FALSE.equals(ok) || ok == null && u.visible(m).isEmpty()) continue;
+                // Creta fork: on the Creta a menu with nothing ccNC may change isn't shown (SmartControl)
+                if (Boolean.FALSE.equals(ok) || (ok == null || dev.ccnc.common.Creta.is()) && u.visible(m).isEmpty()) continue;
                 if (m.minor == 3324) { if (u.visible(m).isEmpty()) continue; dkDone = true; }
                 c.tab(title(c, u, m), new Fn.Build() {
                     @Override public void build(Page p) { fill(u, p, m); }

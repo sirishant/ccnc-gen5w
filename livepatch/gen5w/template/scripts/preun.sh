@@ -12,6 +12,8 @@ case $caller in
     *uninstall*) ;;
     *) if grep -q "^id=$ID\$" "$STAGE/NEMESIS.data" 2>/dev/null; then log "update: keeping the apps"; exit 0; fi ;;
 esac
+# Creta fork: Home turned the right-screen panel off as the owner's setting; give it back while Home is still here.
+am broadcast -n dev.ccnc.home/.SplitRestoreReceiver >/dev/null 2>&1 && log "right-screen panel restored"
 listener_off
 for a in $APPS; do
     case ${a#*:} in dev.ccnc.climate|dev.ccnc.home) ;; *) pm uninstall "${a#*:}" >/dev/null 2>&1 ;; esac

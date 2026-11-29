@@ -16,14 +16,18 @@ KEYSTORE=${CCNC_KEYSTORE:-$R/keys/ccnc-apps.keystore}
 KEYSTORE_PASS=${CCNC_KEYSTORE_PASS:-android}
 KEYSTORE_ALIAS=${CCNC_KEYSTORE_ALIAS:-androiddebugkey}
 CERT_SHA256=${CCNC_CERT_SHA256:-66b4aeed24b4dca6c0e15b87078049be8d206ec6ca507c6f5f1146407c227848}
-[ -f "$KEYSTORE" ] || { echo "no release key at $KEYSTORE (see BUILDING.md)"; exit 1; }
+[ "${CCNC_PREBUILT:-}" = 1 ] || [ -f "$KEYSTORE" ] || { echo "no release key at $KEYSTORE (see BUILDING.md)"; exit 1; }
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
 AAPT=$(ls "$SDK"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1)
 fail() { echo "mkgen5w: $*"; exit 1; }
+# Creta fork: PKG_ID names the package files (the id itself is in template/scripts/common.sh and NEMESIS.data.in);
+# CCNC_PREBUILT=1 packages the APKs creta/build.sh already built and signed with our key (CCNC_CERT_SHA256 = its cert).
+PKG_ID=${PKG_ID:-ccnc.gen5w}
+command -v shasum >/dev/null || shasum() { shift 2; sha256sum "$@"; }
 
 # 1. clean car builds of every app and both on-unit tools (no emulator/debug/preview settings from the environment)
-for a in $APPS; do
+[ "${CCNC_PREBUILT:-}" = 1 ] || for a in $APPS; do
     echo "building ccnc-$a"
     (cd "$R/ccnc-$a" && env -u TARGET_SDK -u DEBUGGABLE -u PREVIEW \
         KEYSTORE="$KEYSTORE" KEYSTORE_PASS="$KEYSTORE_PASS" KEYSTORE_ALIAS="$KEYSTORE_ALIAS" ./build.sh >/dev/null)
@@ -42,7 +46,7 @@ for a in $APPS; do
 done
 
 # 3. assemble
-W=$(mktemp -d); P=$W/ccnc.gen5w; trap 'rm -rf "$W"' EXIT
+W=$(mktemp -d); P=$W/$PKG_ID; trap 'rm -rf "$W"' EXIT
 mkdir -p "$P/files/apks"
 cp -R "$H/template/scripts" "$H/template/bin" "$P/"
 cp "$R/ccnc-common/verify/verify.sh" "$R/ccnc-common/verify/devtools.sh" "$P/scripts/"
@@ -67,22 +71,22 @@ for f in "$P"/scripts/*.sh "$P"/bin/*; do sh -n "$f" || fail "syntax: $f"; done
 
 # 5. zips + checksums
 mkdir -p "$H/dist"
-OUT=$H/dist/ccnc.gen5w-$V-nemesis-package.zip; rm -f "$OUT"
+OUT=$H/dist/$PKG_ID-$V-nemesis-package.zip; rm -f "$OUT"
 (cd "$P" && zip -qrX "$OUT" .)
-S=$W/stick; mkdir -p "$S/packages"; cp "$OUT" "$S/packages/ccnc.gen5w.zip"
+S=$W/stick; mkdir -p "$S/packages"; cp "$OUT" "$S/packages/$PKG_ID.zip"
 cat > "$S/NEMESIS.data" <<EOS
 [nemesis]
 version=1.1
 type=list
 
 [package.0]
-path=packages/ccnc.gen5w.zip
-name=ccNC for Gen5W
+path=packages/$PKG_ID.zip
+name=ccNC for Gen5W ($PKG_ID)
 short-desc=ccNC-style home screen and apps for Gen5W, all in one.
 published=$(date -u +%F)
 EOS
-STICK=$H/dist/ccnc.gen5w-$V-nemesis.zip; rm -f "$STICK"
+STICK=$H/dist/$PKG_ID-$V-nemesis.zip; rm -f "$STICK"
 (cd "$S" && zip -qrX "$STICK" .)
-(cd "$H/dist" && shasum -a 256 "${OUT##*/}" "${STICK##*/}" > "ccnc.gen5w-$V.sha256")
+(cd "$H/dist" && shasum -a 256 "${OUT##*/}" "${STICK##*/}" > "$PKG_ID-$V.sha256")
 rm -rf "$H/dist/tree"; cp -R "$P" "$H/dist/tree"   # for the NEMESIS checker / inspection
-ls -l "$OUT" "$STICK" "$H/dist/ccnc.gen5w-$V.sha256"
+ls -l "$OUT" "$STICK" "$H/dist/$PKG_ID-$V.sha256"

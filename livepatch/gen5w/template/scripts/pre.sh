@@ -4,6 +4,12 @@
 # instead of having its buttons point at an app that isn't there). NEMESIS's depends= already requires
 # @NEMESIS_MIN@+ and no 1.x ccNC packages.
 . ./scripts/common.sh
+# Creta fork: only on the car whose climate encodings and settings this build carries.
+product=$(getprop ro.build.product)
+case "$product" in
+    "$PRODUCT"*."$FIRMWARE") ;;
+    *) log "FAIL: this ccNC build is for the Hyundai Creta Electric India ($PRODUCT, $FIRMWARE) only; this unit is ${product:-unknown}. Nothing was changed."; exit 1 ;;
+esac
 wait_android || { log "FAIL: Android isn't up yet; install again once the home screen shows. Nothing was changed."; exit 1; }
 rm -f "$PENDING"   # installing again before the restart that would finish an uninstall: keep Climate and Home
 before=""

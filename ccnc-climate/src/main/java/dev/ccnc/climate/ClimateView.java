@@ -38,7 +38,8 @@ final class ClimateView extends View {
     private static final float DW = 1920f, DH = 720f;
     private static final float[] TEMP_RANGE = {15.5f, 29f};
     /** Popup choices, ccNC mode numbers: 1 vent, 2 vent+floor, 3 floor, 4 defog+floor, 10 defog. */
-    private static final int[] POPUP_MODES = {1, 2, 3, 4, 10};
+    /** Creta fork: the Creta Electric's stock screen sends modes 1 and 2 only, so only those are offered there. */
+    private static final int[] POPUP_MODES = dev.ccnc.common.Creta.is() ? new int[]{1, 2} : new int[]{1, 2, 3, 4, 10};
 
     private final Callback cb;
     private Climate.State s = new Climate.State();
@@ -585,8 +586,13 @@ final class ClimateView extends View {
 
         // OFF, air flow and A/C are on every car; AUTO, the seat popup and SYNC only where the car has them.
         boolean seatPop = eq.anySeatControl();
+        // Driver Only (2.0.5): on the Creta Electric too (Creta fork, checked): its stock HKMC_Climate shows the button
+        // (it leaves it out only for DriverOnly 3 or hrev/puev/cn7hev), reads DatcStatus field 22 the same way and sends
+        // setFrontClimateControl(0x18, 1 on / 0 off); the car logs HU_DATC_DrvOnlySet and DATC_DriverOnlyDisp 01/00.
         boolean drvOnly = eq.dual && s.driverOnlyAvail;
-        int n = 3 + (eq.auto ? 1 : 0) + (seatPop ? 1 : 0) + (eq.dual ? 1 : 0) + (drvOnly ? 1 : 0), i = 0;
+        // Creta fork: no OFF on the Creta Electric (its stock screen has none; the car's own button turns it off).
+        boolean offBtn = !dev.ccnc.common.Creta.is();
+        int n = 2 + (offBtn ? 1 : 0) + (eq.auto ? 1 : 0) + (seatPop ? 1 : 0) + (eq.dual ? 1 : 0) + (drvOnly ? 1 : 0), i = 0;
 
         // AUTO: on cars with AUTO levels, three bars like the seat buttons show the level (low 1, medium 2, high 3),
         // and a tap while AUTO is on asks the car for its next level (the stock button's same request). The bars
@@ -602,11 +608,13 @@ final class ClimateView extends View {
             else toggle(c, ax, 637f, "AUTO", autoOn, autoTap);
         }
 
+        if (offBtn) {
         boolean off = !s.power || (s.blower == 0 && !s.auto);
         float ofx = slot(i++, n, 554f, 220f);
         RectF offBox = box(ofx, 637f, 220f, 86f);
         label(c, "OFF", ofx + 110f, 620f + 35f + 23.5f, 30f, Palette.TEXT, Fonts.REGULAR);
         hit(offBox, true, new Runnable() { @Override public void run() { s.auto = false; s.blower = 0; s.power = false; } });
+        }
 
         // Seats: opens the seat popup (rear seats and wheel included).
         if (seatPop) {

@@ -151,9 +151,10 @@ final class VehicleSectionUsm {
         } catch (Throwable ignored) { }
     }
 
-    /** Not tested on car. */
+    /** Not tested on car. Creta fork: only the items in {@link SmartControl} on the Creta Electric. */
     void set(int key, int status) {
         if (dev.ccnc.settings.api.Demo.on()) { vals.put(key, status); return; }
+        if (!SmartControl.writable(pkg, key)) { Log.w(TAG, "not sent: " + pkg + " key " + key + " (not a SmartControl item)"); return; }
         try {
             Integer type = types.get(key);
             app.sendBroadcast(new Intent(SET_REQ).setPackage(pkg).putExtra("type", type == null ? 0 : type)
@@ -278,7 +279,7 @@ final class VehicleSectionUsm {
 
     private boolean has(Node k) {
         if (k.key >= 20000 && k.key < 30000) return true; // radio option: shown with its group
-        if (k.key >= 10000) return leafOk(k);
+        if (k.key >= 10000) return leafOk(k) && SmartControl.writable(pkg, k.key);   // Creta fork: what ccNC may change
         for (Node c : k.kids) if (has(c)) return true;
         return k.kids.isEmpty() && false;
     }

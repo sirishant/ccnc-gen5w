@@ -33,6 +33,9 @@
 
         <service android:name=".VolumeOsdService" android:exported="false" />
 
+        <!-- ccNC's uninstall (root) gives the right-screen panel back before the apps go. -->
+        <receiver android:name=".SplitRestoreReceiver" android:exported="false" />
+
         <activity
             android:name=".HomeActivity"
             android:launchMode="singleTask"

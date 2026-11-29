@@ -45,6 +45,31 @@ public final class StartupScreen {
         } catch (Throwable t) { return ""; }
     }
 
+    // ---- the car's ACC state (MicomPowerConstants.AccStatus: 0 ACC on, 1 logic on, 2 ADM, 5 system ready,
+    // 6 delay mode, 7 pre-system-off, 255 off), from MicomPowerService's sticky ACTION_ACC_STATUS_CHANGED ----
+    public static final String ACC_ACTION = "com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED";
+    public static final String ACC_EXTRA = "android.ibox.mode.EXTRA_ACC_STATUS";
+
+    /** The ACC value of an ACC broadcast, -1 if it has none. */
+    public static int acc(Intent i) { return i == null ? -1 : i.getIntExtra(ACC_EXTRA, -1); }
+
+    /** The car's ACC state now (the sticky broadcast; a binder call), -1 when it can't be read. */
+    public static int acc(Context c) {
+        try { return acc(c.getApplicationContext().registerReceiver(null, new android.content.IntentFilter(ACC_ACTION))); }
+        catch (Throwable t) { return -1; }
+    }
+
+    /** 7 (pre-system-off) or 255 (off): the car is switching off; a start-up chooser has nothing to do. */
+    public static boolean switchingOff(int acc) { return acc == 7 || acc == 0xff; }
+
+    /**
+     * 2, 5 or 6: the head unit is up but the car isn't on (it wakes on the door: 6, delay mode). The stock start-up
+     * screen continues only at ACC on: on the Creta Electric's logs (28/29 Nov) every confirm() came after
+     * "mAccStatus : 0", and at 6 its own timer logs "ConsentScreenTimeout is not executed" again and again, so a
+     * request to continue sent before ACC 0 is dropped. -1 (unknown) and 1: no hold, as before.
+     */
+    public static boolean beforeIgnition(int acc) { return acc == 2 || acc == 5 || acc == 6; }
+
     /** The start-up screen was created at this start and hasn't been confirmed yet. */
     public static boolean pending() {
         return "true".equals(prop("sys.boot.show_screen")) && !"true".equals(prop("sys.boot.confirm_screen"));

@@ -40,6 +40,9 @@ import android.widget.TextView;
  *
  * It leaves, and the car's screen is what is shown, when: the car's screen reports it continued; the screen didn't
  * continue within a few seconds of being asked; reverse gear is reported; 45 s passed; anything goes wrong here. It
+ * follows the car's ACC state (StartupScreen.acc): it doesn't open, or closes, while the car switches off (ACC 7 /
+ * 255); before ignition (the head unit wakes on the door at ACC 6) it shows but holds the countdown, and a tap waits,
+ * until ACC on (0), the only state the stock screen continues in; it closes if the car's screen goes away. It
  * does not start at all unless the SystemUI in use is ccNC's patched file (StartupScreen.patchActive()), the
  * screen is waiting, and the unit started less than five minutes ago. If this process dies its window goes with it.
  *
@@ -52,7 +55,13 @@ public final class StartupChooser {
     private static final long ANSWER_MS = 4000, ANSWER_SWITCH_MS = 20000;   // the car changes profile before it continues
     private static final int MIN_SECS = 3, STOCK_SECS = 10; // shown at least 3 s; the car continues at 10 s itself
 
-    private static final int WAITING = 0, COUNTING = 1, ASKED = 2, GONE = 3;
+    private static final int WAITING = 0, COUNTING = 1, ASKED = 2, GONE = 3, HOLDING = 4;
+    /** Before ignition: how long the chooser waits for ACC on (the 45 s limit starts again once the car is on). */
+    private static final long HOLD_MAX_MS = 120000;
+    /** The car's ACC state (-1 unknown): read in prepare(), then from the ACC broadcasts on this chooser's thread. */
+    private volatile int acc = -1;
+    private long holdFrom, limitFrom;
+    private int pendingTap = -1;       // a tap before ignition: asked for once ACC is on
 
     private final Handler ui;
     private final String[] names = {"Guest", "Driver 1", "Driver 2"};
@@ -136,6 +145,11 @@ public final class StartupChooser {
             else if (!StartupScreen.pending()) why = "the car's start-up screen isn't waiting";
             else if (!StartupScreen.patchActive()) why = "ccNC's SystemUI step isn't active";
             else if (reverseNow()) why = "reverse gear";
+            if (why == null && !preview) {
+                acc = StartupScreen.acc(ctx);
+                Log.i(TAG, "start-up chooser: ACC " + acc);
+                if (StartupScreen.switchingOff(acc)) why = "the car is switching off (ACC " + acc + ")";
+            }
             if (why == null) {
                 start = Profiles.active(ctx);
                 for (int k = 0; k < 3; k++) {
@@ -173,6 +187,18 @@ public final class StartupChooser {
             if ("com.hkmc.intent.action.REVERSE_ON".equals(i.getAction())) leave("reverse gear");
         }
     };
+
+    /** ACC changes, on this chooser's thread (the sticky broadcast's current value arrives at once too). */
+    private final BroadcastReceiver accRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            int a = StartupScreen.acc(i);
+            if (a < 0 || preview) return;
+            if (a != acc) Log.i(TAG, "start-up chooser: ACC " + acc + " -> " + a);
+            acc = a;
+            if (StartupScreen.switchingOff(a) && state != GONE) leave("the car is switching off (ACC " + a + ")");
+        }
+    };
+    private boolean accReceiving;
 
     private FrameLayout frame;
     private LinearLayout col;
@@ -260,6 +286,10 @@ public final class StartupChooser {
             IntentFilter rf = new IntentFilter("com.hkmc.intent.action.REVERSE_ON");
             ctx.registerReceiver(reverse, rf);
             receiving = true;
+            if (!preview) {
+                ctx.registerReceiver(accRx, new IntentFilter(StartupScreen.ACC_ACTION), null, ui);
+                accReceiving = true;
+            }
         } catch (Throwable t) {
             Log.w(TAG, "cover", t);
         }
@@ -291,7 +321,7 @@ public final class StartupChooser {
                 @Override protected void onDraw(Canvas c) { if (cards != null) cards.drawGlide(c, this); }
             };
             f.addView(glide, new FrameLayout.LayoutParams(-1, -1));
-            shownAt = SystemClock.uptimeMillis();
+            shownAt = limitFrom = SystemClock.uptimeMillis();
             chosen = pick();
             for (int i = 0; i < 3; i++) { slotFrom[i] = slotTo[i] = slot(i, chosen); }
             slotsSet = true;
@@ -466,14 +496,39 @@ public final class StartupChooser {
                 next();
                 return;
             }
-            if (now - shownAt > MAX_SHOWN_MS) { leave("still waiting after " + MAX_SHOWN_MS / 1000 + " s"); return; }
+            // The car's screen went away without continuing (the car switched off, or it closed it itself).
+            if (!preview && !StartupScreen.pending()) { leave("the car's start-up screen went away"); return; }
+            if (state == HOLDING) {
+                if (now - holdFrom > HOLD_MAX_MS) { leave("the car wasn't switched on within " + HOLD_MAX_MS / 1000 + " s (ACC " + acc + ")"); return; }
+                if (!StartupScreen.beforeIgnition(acc)) {
+                    limitFrom = now;   // 45 s from here, as from the start of a normal one
+                    countFrom = now;
+                    state = COUNTING;
+                    if (pendingTap >= 0) {
+                        Log.i(TAG, "ACC " + acc + ": the car is on; asking for the profile tapped before (" + pendingTap + ")");
+                        int id = pendingTap;
+                        pendingTap = -1;
+                        ask(id, true);
+                    } else Log.i(TAG, "ACC " + acc + ": the car is on; countdown " + secs + " s starts");
+                } else say(pendingTap >= 0 ? "Continuing as " + names[pendingTap] + " when the car is on."
+                        : "Tap a profile to choose.");
+            } else if (now - limitFrom > MAX_SHOWN_MS) { leave("still waiting after " + MAX_SHOWN_MS / 1000 + " s"); return; }
             if (state == WAITING) {
                 if (enabledAt == 0 && (preview || StartupScreen.enabled())) enabledAt = now;
                 if (enabledAt != 0 && now - enabledAt >= SETTLE_MS) {
                     if (chosen != start) StartupScreen.select(ctx, chosen);
                     countFrom = now;
-                    state = COUNTING;
+                    if (!preview && StartupScreen.beforeIgnition(acc)) {
+                        // Before ignition the car's screen doesn't continue: no countdown, nothing asked, until ACC 0.
+                        holdFrom = now;
+                        state = HOLDING;
+                        Log.i(TAG, "ACC " + acc + " (car not on yet): countdown held until ACC on");
+                    } else state = COUNTING;
                 }
+            } else if (state == COUNTING && !preview && StartupScreen.beforeIgnition(acc)) {
+                holdFrom = now;
+                state = HOLDING;
+                Log.i(TAG, "ACC " + acc + " (car not on): countdown held again until ACC on");
             } else if (state == COUNTING) {
                 long left = secs * 1000L - (now - countFrom);
                 if (left <= 0) ask(chosen, false);
@@ -490,7 +545,22 @@ public final class StartupChooser {
 
     /** A tap or the end of the countdown: selection first, then the request; the car's screen decides. */
     private void ask(int id, boolean tapped) {
+        if (state == HOLDING && id >= 0 && id <= 2) {   // before ignition: the choice is kept and asked for at ACC on
+            if (id != chosen) moveTo(id);
+            chosen = id;
+            pendingTap = id;
+            pulseAt = motionNow();
+            StartupScreen.select(ctx, id);   // the car's screen may not take it yet; it's sent again with the request
+            Log.i(TAG, "tap on profile " + id + " at ACC " + acc + ": asked for once the car is on");
+            return;
+        }
         if (state != COUNTING || id < 0 || id > 2) return;
+        if (!preview && StartupScreen.beforeIgnition(acc)) {   // (ACC changed since the last frame)
+            holdFrom = SystemClock.uptimeMillis();
+            state = HOLDING;
+            ask(id, tapped);
+            return;
+        }
         if (id != chosen) moveTo(id);
         chosen = id;
         pulseAt = motionNow();
@@ -524,6 +594,7 @@ public final class StartupChooser {
             bgWin = null;
         }
         if (receiving) { try { ctx.unregisterReceiver(reverse); } catch (Throwable ignored) { } receiving = false; }
+        if (accReceiving) { try { ctx.unregisterReceiver(accRx); } catch (Throwable ignored) { } accReceiving = false; }
         if (root != null) {
             try { ((WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE)).removeView(root); } catch (Throwable ignored) { }
             root = null;
@@ -626,7 +697,7 @@ public final class StartupChooser {
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: down = state == COUNTING ? hit(e.getX(), e.getY()) : -1; invalidate(); return true;
+                case MotionEvent.ACTION_DOWN: down = state == COUNTING || state == HOLDING ? hit(e.getX(), e.getY()) : -1; invalidate(); return true;
                 case MotionEvent.ACTION_MOVE: if (down >= 0 && hit(e.getX(), e.getY()) != down) { down = -1; invalidate(); } return true;
                 case MotionEvent.ACTION_UP:
                     int i = down;

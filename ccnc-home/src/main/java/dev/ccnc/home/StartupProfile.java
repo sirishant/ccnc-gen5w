@@ -55,7 +55,20 @@ public final class StartupProfile extends BroadcastReceiver {
         String a = i == null ? null : i.getAction();
         StartupDiary.note(c, "signal " + (a == null ? "?" : a.substring(a.lastIndexOf('.') + 1))
                 + (ACC.equals(a) && i.getExtras() != null ? " " + i.getExtras().toString().replace("Bundle", "") : ""));
-        if (ACC.equals(a) || SHOW_CONSENT.equals(a) || POWER_ON.equals(a)) again(c, a.substring(a.lastIndexOf('.') + 1));
+        if (ACC.equals(a)) {
+            // The car's ACC state decides (StartupScreen.acc): switching off (7, 255) never opens a chooser and ends a
+            // watch; anything else is a possible soft start, as before (the chooser holds itself before ignition).
+            int v = StartupScreen.acc(i);
+            lastAcc = v;
+            if (StartupScreen.switchingOff(v)) {
+                boolean was;
+                synchronized (StartupProfile.class) { was = watching; watchUntil = 0; }
+                Log.i(TAG, "ACC " + v + ": the car is switching off, no start-up chooser" + (was ? " (watch ended)" : ""));
+                StartupDiary.note(c, "ACC " + v + ": switching off, no chooser" + (was ? " (watch ended)" : ""));
+                return;
+            }
+            again(c, "ACC " + v);
+        } else if (SHOW_CONSENT.equals(a) || POWER_ON.equals(a)) again(c, a.substring(a.lastIndexOf('.') + 1));
         else if (PREVIEW.equals(a)) preview(c);
         else run(c);
     }
@@ -100,6 +113,8 @@ public final class StartupProfile extends BroadcastReceiver {
 
     private static boolean watching;
     private static long watchUntil;
+    /** The last ACC value heard here (-1 none yet): a watch opens nothing while it says the car is switching off. */
+    private static volatile int lastAcc = -1;
 
     /**
      * A soft start (the car switched off and on while the head unit only slept): nothing restarts, but SystemUI makes
@@ -122,11 +137,17 @@ public final class StartupProfile extends BroadcastReceiver {
         new Thread(new Runnable() { @Override public void run() {
             try {
                 if (!StartupScreen.patchActive()) { StartupDiary.note(c, "SystemUI step not active: stock screen only"); return; }
+                if (lastAcc < 0) lastAcc = StartupScreen.acc(c);
                 while (true) {
                     StartupDiary.track(c, "watch");
+                    if (StartupScreen.switchingOff(lastAcc)) {
+                        Log.i(TAG, "watch ended: ACC " + lastAcc + " (switching off)");
+                        StartupDiary.note(c, "watch ended: ACC " + lastAcc + " (switching off)");
+                        return;
+                    }
                     if (StartupScreen.pending() && !dev.ccnc.common.StartupChooser.running()) {
-                        StartupDiary.note(c, "screen pending: opening chooser (" + why + ")");
-                        openChooser(c, "soft start, " + why);
+                        StartupDiary.note(c, "screen pending: opening chooser (" + why + ", ACC " + lastAcc + ")");
+                        openChooser(c, "soft start, " + why + ", ACC " + lastAcc);
                         return;
                     }
                     synchronized (StartupProfile.class) { if (SystemClock.elapsedRealtime() >= watchUntil) { StartupDiary.note(c, "watch ended, no pending screen"); return; } }
@@ -155,11 +176,18 @@ public final class StartupProfile extends BroadcastReceiver {
                 long wait = SystemClock.elapsedRealtime() + 30000;
                 while (!"true".equals(prop("sys.boot.show_screen")) && SystemClock.elapsedRealtime() < wait) { StartupDiary.track(c, "start-up"); SystemClock.sleep(300); }
                 if (StartupScreen.pending()) {
-                    StartupDiary.note(c, "fresh start, screen pending: opening chooser");
-                    openChooser(c, "start-up");
-                    return;
+                    int v = StartupScreen.acc(c);
+                    if (StartupScreen.switchingOff(v)) {
+                        Log.i(TAG, "start-up screen waiting, but ACC " + v + " (switching off): no chooser");
+                        StartupDiary.note(c, "fresh start, screen pending but ACC " + v + " (switching off): no chooser");
+                    } else {
+                        StartupDiary.note(c, "fresh start, screen pending: opening chooser (ACC " + v + ")");
+                        openChooser(c, "start-up, ACC " + v);
+                        return;
+                    }
+                } else {
+                    StartupDiary.note(c, "fresh start, no pending screen");
                 }
-                StartupDiary.note(c, "fresh start, no pending screen");
             } else {
                 StartupDiary.note(c, "fresh start, SystemUI step not active");
             }

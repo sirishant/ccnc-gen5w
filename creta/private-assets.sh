@@ -3,7 +3,7 @@
 # MIT: they come from a ccNC firmware dump (BUILDING.md). For a build that stays on our own car we take the copies
 # inside upstream's own release package instead (unzip only: nothing from it is run), into the git-ignored asset
 # folders each app's build.sh reads. Never commit or publish what this writes.
-#   creta/private-assets.sh <unzipped ccnc.gen5w-2.0.0-nemesis-package folder>
+#   creta/private-assets.sh <unzipped upstream package folder, e.g. ext/ccnc-gen5w-store-2.0.5/extracted>
 set -euo pipefail
 REL=${1:?usage: private-assets.sh <unzipped upstream release package folder>}
 R=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,8 +20,8 @@ cp -R "$W/navi/assets/fonts/." "$R/ccnc-common/fonts/"
 # Each app: what its APK has beyond the shared set goes to the folder its build.sh copies from.
 dest() { case $1 in
     radio) echo ccnc-radio/src/assets ;; profile) echo ccnc-profile/assets-local ;;
-    ev|home|settings) echo "ccnc-$1/src/main/assets" ;; *) echo "ccnc-$1/assets" ;; esac; }
-for a in settings climate media weather phone radio voicememo profile ev home; do
+    ev|phev|home|settings) echo "ccnc-$1/src/main/assets" ;; *) echo "ccnc-$1/assets" ;; esac; }
+for a in settings climate media weather phone radio voicememo profile ev phev home; do
     ex "$a"; d=$R/$(dest "$a"); n=0
     mkdir -p "$d"
     while read -r f; do

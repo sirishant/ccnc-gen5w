@@ -335,7 +335,10 @@ final class DatcSource implements Climate.Source {
      * nothing that wasn't seen there:
      *   A/C (0x9) 1 on / 0 off; SYNC (0x16) 2 on / 1 off (upstream's 1 turns Sync OFF here);
      *   fan BLOWER_UP_DN (0x4) 1 up / 2 down, one press a step (the stock screen never sets a level);
-     *   modes BLOWER_MODE (0x6) 1 and 2 only; temperatures TEMP_DR_UPDN / TEMP_PS_UPDN (0x32 / 0x31) as upstream.
+     *   modes BLOWER_MODE (0x6) 1 and 2 only; temperatures TEMP_DR_UPDN / TEMP_PS_UPDN (0x32 / 0x31) as upstream;
+     *   Driver Only (0x18) 1 on / 0 off: the Creta's stock HKMC_Climate (InteriorClimateNew.hs: (24, 0) when its
+     *   DatcStatus DriverOnly reads 1, else (24, 1)); read test 26 Nov 10:56:47 "flag: 24, set1: 1" ->
+     *   HU_DATC_DrvOnlySet(1) -> DATC_DriverOnlyDisp 01, and the drive logs of 28/29 Nov show both directions.
      * Not sent here: OFF, AUTO, recirculation, defog, other modes (ClimateView doesn't offer them on this car), and
      * seats and the wheel warmer (Equipment shows none: the seats are set by the car's own buttons).
      * Each press first marks owner_press (OwnerPress) for HMG-API's climate-creta mod.
@@ -344,6 +347,11 @@ final class DatcSource implements Climate.Source {
         if (!frontControl) return;
         if (from.ac != to.ac) press(C_AC, to.ac ? 1 : 0);
         if (from.dual != to.dual) press(C_SYNC, to.dual ? 1 : 2);
+        // Driver Only as upstream sends it (same values as the Creta's stock screen); not when the passenger's
+        // temperature ended it on screen (upstream: the car ends it itself; unconfirmed on the Creta, and the next
+        // status shows the car's real state either way).
+        boolean byPassengerTemp = from.driverOnly && !to.driverOnly && Math.abs(from.passengerTemp - to.passengerTemp) > 0.01f;
+        if (from.driverOnly != to.driverOnly && !byPassengerTemp) press(C_DRV_ONLY, to.driverOnly ? 1 : 0);
         int fan = (to.blower >= 1 ? to.blower : from.blower) - from.blower;
         for (int i = 0; i < Math.min(Math.abs(fan), 8); i++) press(C_BLOWER_UP_DN, fan > 0 ? 1 : 2);
         if (from.ccMode != to.ccMode && (to.ccMode == 1 || to.ccMode == 2)) press(C_BLOWER_MODE, to.ccMode);

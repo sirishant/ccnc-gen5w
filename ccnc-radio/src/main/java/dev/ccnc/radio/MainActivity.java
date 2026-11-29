@@ -70,7 +70,8 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
             // Pick up favourites saved in the stock radio since last time.
             if (favorites.importStock(MainActivity.this)) refreshFavorites();
             if (backend.isDemo()) return;
-            final boolean has = CarMedia.hasSiriusXm(MainActivity.this);
+            // Creta fork: no SiriusXM on the Creta Electric (India: FM / AM only), whatever the mode list or services say.
+            final boolean has = !dev.ccnc.common.Creta.is() && CarMedia.hasSiriusXm(MainActivity.this);
             int cur = CarMedia.currentMode(MainActivity.this);
             final boolean sxmPlaying = has && cur == CarMedia.MODE_SXM;
             if (sxmShown && has) {

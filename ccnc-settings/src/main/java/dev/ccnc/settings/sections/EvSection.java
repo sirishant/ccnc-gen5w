@@ -41,7 +41,9 @@ public final class EvSection extends Section {
             @Override public void build(Page p) {
                 p.info(dc, pct(x, TARGET_SOC_QUICK));
                 p.info(ac, pct(x, TARGET_SOC_SLOW));
-                p.note("EV settings are not readable right now. Open this page again in a moment.");
+                // Creta fork: here the EV3 table does answer, but none of its items is a SmartControl item, so this
+                // read-only page is the Creta's EV page (AC limit read-only by the owner's choice): no "not readable" note.
+                if (!dev.ccnc.common.Creta.is()) p.note("EV settings are not readable right now. Open this page again in a moment.");
             }
         });
     }

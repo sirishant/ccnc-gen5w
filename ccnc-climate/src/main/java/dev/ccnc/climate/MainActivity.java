@@ -136,7 +136,10 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 hold.tapped(seats);
                 datc.sendChanges(vehicleState, seats);
                 state = seats;
-                if (frontTapped) Toast.makeText(this, "This car's climate is set with its own buttons. Seats can be changed here.",
+                // Creta fork: no "use the car instead" toast on the Creta (it answers true there in every drive log); the
+                // tap just goes back to the car's reading, logged.
+                if (frontTapped && dev.ccnc.common.Creta.is()) android.util.Log.i("ccncClimate", "front control not supported: tap reverted (Creta, no toast)");
+                else if (frontTapped) Toast.makeText(this, "This car's climate is set with its own buttons. Seats can be changed here.",
                         Toast.LENGTH_LONG).show();
             } else if (control && vehicleState != null) {
                 hold.tapped(state);

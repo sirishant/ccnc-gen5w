@@ -59,3 +59,5 @@ The SmartControl rows can be checked with the host test of the 2.0.0.x branch
 (`creta-ccnc/ccnc-settings/test/smartcontrol.py`) against the car's HKMC_VehicleSetting and framework.
 The start-up profile screen (LivePatch consent step on SystemUI.odex) is upstream's; the tool leaves SystemUI stock if
 its code doesn't match exactly, and then the car's own start-up screen shows.
+
+The evidence behind these changes (car readings, encodings, what was tested where): [NOTES.md](NOTES.md).

@@ -1,4 +1,4 @@
-# ccNC for Gen5W, Creta fork (private)
+# ccNC for Gen5W, Creta fork
 
 Upstream ccNC v2.0.6 (213e5ad) plus only what the Hyundai Creta Electric India (SU2IEV.IND, firmware 260430) needs
 for correctness or safety. Every change outside this folder is marked "Creta fork" and, except the ones marked

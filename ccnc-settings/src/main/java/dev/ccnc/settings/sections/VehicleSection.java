@@ -1,6 +1,8 @@
 package dev.ccnc.settings.sections;
 
 import android.content.Context;
+import android.content.Intent;
+import dev.ccnc.settings.api.Host;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -20,8 +22,8 @@ import dev.ccnc.settings.sections.VehicleSectionUsm.Node;
  * Level items (4xxxx: e.g. a volume or brightness step) are shown READ ONLY: their valid range is not in the stock
  * table, and a safety-related level must not be written outside it. A stock group whose children this car doesn't
  * report is left out.
- * Nothing opens the stock Vehicle Settings screen. These are driving / safety systems: every write is the stock
- * app's own (its smart-control receiver calls USMManager), and nothing is written unless a row is tapped.
+ * Creta delegates unverified and driving-related changes to the car's own screen. Only verified
+ * binary SmartControl switches are changed inline.
  * Writes are NOT tested on the car.
  */
 public final class VehicleSection extends Section {
@@ -43,7 +45,8 @@ public final class VehicleSection extends Section {
 
     @Override public void build(Category c) {
         final VehicleSectionUsm u = VehicleSectionUsm.get(c.context());
-        boolean dkDone = false;
+        boolean dkDone = false, added = false;
+        final boolean creta = dev.ccnc.common.Creta.is();
         List<Node> menus = u.menus();
         u.prefetch(menus);
         if (!u.anyAnswer() && !menus.isEmpty()) u.awaitFirstAnswers();
@@ -53,12 +56,35 @@ public final class VehicleSection extends Section {
                 Boolean ok = u.menuSupported(minor);
                 // stock check decides; if it can't run here, the stock getters' answers do
                 if (Boolean.FALSE.equals(ok) || ok == null && u.visible(m).isEmpty()) continue;
-                if (m.minor == 3324) { if (u.visible(m).isEmpty()) continue; dkDone = true; }
+                if (m.minor == 3324) { if (!creta && u.visible(m).isEmpty()) continue; dkDone = true; }
+                added = true;
                 c.tab(title(c, u, m), new Fn.Build() {
-                    @Override public void build(Page p) { fill(u, p, m); }
+                    @Override public void build(Page p) {
+                        if (creta) stockRow(p, m);
+                        fill(u, p, m, m);
+                    }
                 });
             }
         }
+        if (creta && !added) c.tab("Vehicle Settings", new Fn.Build() {
+            @Override public void build(Page p) { stockRow(p, null); }
+        });
+    }
+
+    private static void stockRow(Page p, final Node menu) {
+        p.button("Open vehicle settings", new Fn.Act() {
+            @Override public void run(Host h) { openStock(h, menu); }
+        });
+    }
+
+    private static void openStock(Host h, Node menu) {
+        Intent i = new Intent(Intent.ACTION_MAIN).setClassName(VehicleSectionUsm.PKG, "com.android.vehiclesettings.VehicleSetting");
+        // VehicleSetting.setVisibleFromSearch expects the tab's own lid, never a setting id.
+        if (menu != null && menu.name != null && menu.name.startsWith("LID")) {
+            i.putExtra("SSEARCH_STATUS", true).putExtra("SSEARCH_TAB", menu.name);
+        }
+        try { h.activity().startActivity(i); }
+        catch (RuntimeException e) { dev.ccnc.common.Notice.warn(h.activity(), "Vehicle Settings unavailable"); }
     }
 
     private static String title(Category c, VehicleSectionUsm u, Node m) {
@@ -78,13 +104,22 @@ public final class VehicleSection extends Section {
     }
 
     /** One row per visible stock item under parent. */
-    private static void fill(final VehicleSectionUsm u, Page p, Node parent) {
+    private static void fill(final VehicleSectionUsm u, Page p, Node parent, final Node menu) {
         u.attach(p.host());
         String art = parent.major == 3315 || parent.key == 14 || parent.key == 38 || parent.key == 40 || parent.key == 53 ? DA_ART.get(parent.key) : null;
         if (art != null) p.guide(art);
         for (final Node n : u.visible(parent)) {
             final int k = n.key;
-            if (k >= 30000 && k < 40000) {
+            if (dev.ccnc.common.Creta.is() && k >= 10000 && !u.direct(k)) {
+                p.value(n.text, new Fn.Str() {
+                    @Override public String get() {
+                        int v = u.value(k);
+                        if (k >= 30000 && k < 40000 && (v == 0 || v == 1)) return v == 1 ? "On" : "Off";
+                        for (Node opt : n.kids) if (opt.key == v) return opt.text;
+                        return "Vehicle Settings";
+                    }
+                }, new Fn.Act() { @Override public void run(Host h) { openStock(h, menu); } });
+            } else if (k >= 30000 && k < 40000) {
                 p.toggle(n.text,
                         new Fn.Bool() { @Override public boolean get() { return u.value(k) == 1; } },
                         new Fn.SetBool() { @Override public void set(boolean on) { u.set(k, on ? 1 : 0); } });
@@ -108,7 +143,7 @@ public final class VehicleSection extends Section {
                 p.info(n.text, v < 0 ? null : String.valueOf(v));
             } else if (k < 10000) {
                 if (!u.visible(n).isEmpty())
-                    p.drill(n.text, null, new Fn.Build() { @Override public void build(Page q) { fill(u, q, n); } });
+                    p.drill(n.text, null, new Fn.Build() { @Override public void build(Page q) { fill(u, q, n, menu); } });
                 // a group none of whose items this car reports: nothing to show
             }
         }

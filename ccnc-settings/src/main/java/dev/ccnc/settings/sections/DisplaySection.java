@@ -171,7 +171,9 @@ public final class DisplaySection extends Section {
                 p.slider(p.word(2007, "Brightness"), min, 100,
                         new Fn.Int() { @Override public int get() { return brightness(x, video, min); } },
                         new Fn.SetInt() { @Override public void set(int v) {
-                            if (callInt(video, "getNewBrightnessSettingOption", 1) == 1) {
+                            // Creta fork: illumination() runs only with the new light sensor, and the Creta's stock
+                            // Illumination screen then always uses setUserBrightness + user_bright (DisplayIlluminationNew.aY).
+                            if (callInt(video, "getNewBrightnessSettingOption", 1) == 1 || dev.ccnc.common.Creta.is()) {
                                 callSet(video, "setUserBrightness", v * 10);
                                 Sys.putInt(x, userKey(x, "user_bright"), v);
                             } else {
@@ -185,7 +187,7 @@ public final class DisplaySection extends Section {
 
     private static int brightness(Context x, Object video, int min) {
         int v;
-        if (callInt(video, "getNewBrightnessSettingOption", 1) == 1) {
+        if (callInt(video, "getNewBrightnessSettingOption", 1) == 1 || dev.ccnc.common.Creta.is()) {   // Creta fork: see the setter
             // Stock bar shows the service's current brightness (onCurrentBrightness, 10 per step), else user_bright.
             int cur = DisplaySectionDex.last();
             v = cur > 0 ? cur / 10 : sysGet(x, userKey(x, "user_bright"), -1);

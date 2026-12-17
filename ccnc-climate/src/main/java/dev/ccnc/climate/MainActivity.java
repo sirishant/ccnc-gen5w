@@ -138,7 +138,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     }
 
     /** The panel changed {@link #state}. */
-    @Override public void onChanged() {
+    @Override public void onChanged(Climate.State before) {
         if (source.isVehicle()) {
             if (control && vehicleState != null && !datc.supportsControl()) {
                 // Front climate set with the car's own buttons only (supportFrontClimateControl false, e.g. a 2020
@@ -153,10 +153,13 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 held(seats);
                 datc.sendChanges(vehicleState, seats);
                 state = seats;
-                if (frontTapped) dev.ccnc.common.Notice.show(this, "This car's climate is set with its own buttons. Seats can be changed here.");
+                // Creta fork: no "use the car instead" notice on the Creta (it answers true there in every drive log); the
+                // tap just goes back to the car's reading, logged.
+                if (frontTapped && dev.ccnc.common.Creta.is()) android.util.Log.i("ccncClimate", "front control not supported: tap reverted (Creta, no notice)");
+                else if (frontTapped) dev.ccnc.common.Notice.show(this, "This car's climate is set with its own buttons. Seats can be changed here.");
             } else if (control && vehicleState != null) {
                 held(state);
-                datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
+                datc.sendChanges(before == null ? vehicleState : before, state); // shown at once; the car's reading takes over once it matches
             } else { // view only: put back what the car reports
                 if (vehicleState != null) state = vehicleState.copy();
                 dev.ccnc.common.Notice.warn(this, control ? "This car doesn't allow climate control from the head unit"

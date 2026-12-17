@@ -42,6 +42,7 @@ final class VehicleSectionUsm {
 
     static final class Node {
         int key, parent, type, major, minor, spc;
+        boolean supported;
         long id;
         String text, name;
         final List<Node> kids = new ArrayList<Node>();
@@ -95,6 +96,14 @@ final class VehicleSectionUsm {
                 @Override public void onReceive(Context c, Intent i) { onResult(i); }
             }, f, null, bg());
         } catch (Throwable ignored) { }
+    }
+
+    private final Map<Integer, Integer> pending = new HashMap<Integer, Integer>(); // main thread only
+
+    boolean direct(int key) {
+        Integer t = types.get(key);
+        int current = known(key);
+        return SmartControl.writable(pkg, key) && t != null && t == 678 && (current == 0 || current == 1);
     }
 
     private void onResult(Intent i) {
@@ -151,15 +160,30 @@ final class VehicleSectionUsm {
         } catch (Throwable ignored) { }
     }
 
-    /** Not tested on car. */
-    void set(int key, int status) {
+    /** Not tested on car. Creta fork: only the items in {@link SmartControl} on the Creta Electric. */
+    void set(final int key, final int status) {
         if (dev.ccnc.settings.api.Demo.on()) { vals.put(key, status); return; }
+        if (!SmartControl.writable(pkg, key)) { Log.w(TAG, "not sent: " + pkg + " key " + key + " (not a SmartControl item)"); return; }
         try {
             Integer type = types.get(key);
+            boolean creta = dev.ccnc.common.Creta.is();
+            if (creta && (!direct(key) || (status != 0 && status != 1) || pending.containsKey(key) || known(key) == status)) return;
             app.sendBroadcast(new Intent(SET_REQ).setPackage(pkg).putExtra("type", type == null ? 0 : type)
                     .putExtra("keyID", key).putExtra("statusValue", status));
-            vals.put(key, status);
-        } catch (Throwable ignored) { }
+            if (!creta) { vals.put(key, status); return; }
+            // Never seed the cache with a requested value. Poll the stock receiver even without SET_RES.
+            pending.put(key, status);
+            for (int delay : new int[]{250, 1000}) ui.postDelayed(new Runnable() {
+                @Override public void run() { asked.remove(key); ask(key); }
+            }, delay);
+            ui.postDelayed(new Runnable() {
+                @Override public void run() {
+                    pending.remove(key);
+                    if (known(key) != status) dev.ccnc.common.Notice.warn(app, "Change not confirmed. Check Vehicle Settings.");
+                    refresh.run();
+                }
+            }, 2000);
+        } catch (Throwable e) { Log.w(TAG, "Unable to change vehicle setting " + key, e); }
     }
 
     // ---- item tree (stock provider) ----
@@ -199,6 +223,7 @@ final class VehicleSectionUsm {
                     Node n = new Node();
                     n.id = c.getPosition(); n.key = c.getInt(ck); n.parent = c.getInt(cp); n.type = c.getInt(ct);
                     n.major = c.getInt(cma); n.minor = c.getInt(cmi); n.spc = cs < 0 ? 0 : c.getInt(cs);
+                    n.supported = cs >= 0 && !c.isNull(cs) && n.spc == 0;
                     n.text = txt >= 0 ? c.getString(txt) : null;
                     if ((n.text == null || n.text.length() == 0) && en >= 0) n.text = c.getString(en);
                     n.name = cl >= 0 ? c.getString(cl) : null;
@@ -278,7 +303,7 @@ final class VehicleSectionUsm {
 
     private boolean has(Node k) {
         if (k.key >= 20000 && k.key < 30000) return true; // radio option: shown with its group
-        if (k.key >= 10000) return leafOk(k);
+        if (k.key >= 10000) return leafOk(k) && (PKG.equals(pkg) || SmartControl.writable(pkg, k.key));
         for (Node c : k.kids) if (has(c)) return true;
         return k.kids.isEmpty() && false;
     }
@@ -338,8 +363,9 @@ final class VehicleSectionUsm {
         return a == null || b == null ? null : Boolean.FALSE;
     }
 
-    /** Utils.Pf(): drive-mode menu (vs ECO). */
-    Boolean driveMode() { return call("Utils", "OY", false); }
+    /** 260902 util names from ui.aw.bs. The upstream firmware has different names. */
+    private String name(String upstream, String creta) { return dev.ccnc.common.Creta.is() ? creta : upstream; }
+    Boolean driveMode() { return call("Utils", name("OY", "Pb"), false); }
 
     /** The stock left-menu check for a menu (by its minor id); null when it can't be evaluated. */
     Boolean menuSupported(int minor) {
@@ -347,17 +373,17 @@ final class VehicleSectionUsm {
         switch (minor) {
             // names from the car's build (KVT49L, ui/aw "checkFirstViewType"); a missing one logs and returns null
             case 3315: return call("Utils", "isSupportDriverAssistance", false);
-            case 3316: return call("Utils", "OY", false);
+            case 3316: return driveMode();
             case 3318: return call("EcoUtils", "c", true);
-            case 3326: return call("Utils", "Py", false);
-            case 3314: return call("HeadUpUtils", "qc", false);
-            case 3321: return call("ClusterUtils", "tl", false);
+            case 3326: return call("Utils", name("Py", "PB"), false);
+            case 3314: return call("HeadUpUtils", name("qc", "qe"), false);
+            case 3321: return call("ClusterUtils", name("tl", "tn"), false);
             case 3317: return climate();
-            case 3323: return call("Utils", "Pk", false);
-            case 3319: return call("Utils", "tj", false);
-            case 3320: return call("DoorTrunkUtils", "Cd", false);
-            case 3324: return or(call("Utils", "Qb", false), call("Utils", "Qc", false));
-            case 3322: return call("Utils", "tm", false);
+            case 3323: return call("Utils", name("Pk", "Pn"), false);
+            case 3319: return call("Utils", name("tj", "tl"), false);
+            case 3320: return call("DoorTrunkUtils", name("Cd", "Ch"), false);
+            case 3324: return or(call("Utils", name("Qb", "Qe"), false), call("Utils", name("Qc", "Qf"), false));
+            case 3322: return call("Utils", name("tm", "to"), false);
             default: return null;
         }
     }
@@ -368,8 +394,8 @@ final class VehicleSectionUsm {
             ClassLoader l = loader();
             if (l == null) return null;
             Class<?> c = l.loadClass(PKG + ".util.o");
-            Object o = c.getMethod("A", Context.class).invoke(null, stockCtx);
-            return (Boolean) c.getMethod("vf").invoke(o);
-        } catch (Throwable t) { Log.w(TAG, "stock check util.o.A/vf missing: " + t); return null; }
+            Object o = c.getMethod(name("A", "B"), Context.class).invoke(null, stockCtx);
+            return (Boolean) c.getMethod(name("vf", "vh")).invoke(o);
+        } catch (Throwable t) { Log.w(TAG, "stock climate check missing: " + t); return null; }
     }
 }

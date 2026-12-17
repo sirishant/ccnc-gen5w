@@ -30,6 +30,9 @@ import java.util.concurrent.Semaphore;
  * output); the command runs in /system/bin/sh -c, its output (stdout + stderr) comes back, then a last line
  * "\u0001exit <code>" (124 = timed out). The client ({@link #run}) checks that the server is root, so another app
  * holding the name first gets nothing done. At most four commands at once.
+ *
+ * Creta fork, least privilege: only the commands ccNC's apps actually send are run ({@link #permit}); anything else is
+ * refused (exit 13) and logged. A restart goes through HMG-API's own gear check (hmgapid reboot), never setprop.
  */
 public final class RootServer {
     private RootServer() {}
@@ -42,7 +45,52 @@ public final class RootServer {
     /** The ccNC apps (scripts/common.sh APPS). */
     static final String[] APPS = {"dev.ccnc.settings", "dev.ccnc.climate", "dev.ccnc.media", "dev.ccnc.weather",
             "dev.ccnc.phone", "dev.ccnc.radio", "dev.ccnc.voicememo", "dev.ccnc.profile", "dev.ccnc.ev", "dev.ccnc.phev",
-            "dev.ccnc.navi", "dev.ccnc.home"};
+            "dev.ccnc.navi", "dev.ccnc.home", "dev.ccnc.storage"};
+
+    /** What the apps send for a restart: the service runs {@link #RESTART_SH} instead. */
+    public static final String RESTART = "ccnc:restart";
+    /**
+     * A restart through HMG-API (exit 75: not in P; 76: the gear can't be read). The car's vehicle service can take a
+     * while after the head unit starts before it answers, so an unknown gear is asked again for about 15 s; unknown is
+     * never taken as P.
+     */
+    static final String RESTART_SH = "i=0; while :; do o=$(hmgapid reboot 2>&1); r=$?; [ $r = 76 ] || { echo \"$o\"; exit $r; }; "
+            + "i=$((i + 1)); [ $i -ge 6 ] && { echo \"Can't read the gear yet (the car's systems are still starting): try again in a minute.\"; exit 76; }; sleep 3; done";
+
+    private static final String SAFE = "[A-Za-z0-9_.:/-]+";
+    private static final java.util.regex.Pattern SETTING = java.util.regex.Pattern.compile(
+            "settings put global (ccnc_hardkeys|ccnc_callscreen|ccnc_change_[a-z]+) [01]");
+
+    /**
+     * The command to run for a request from {@code pkg}, or null when it isn't one ccNC sends (refused). Each is a fixed
+     * shape: a ccNC setting; a restart through HMG-API; the requesting app's own script (in its own data folder, which
+     * only it can write) with plain-path arguments; removing its own temporary folders; the default-home tool
+     * (HomeChoice) from the requesting app's own installed APK.
+     */
+    static String permit(String cmd, String pkg) {
+        if (cmd == null || pkg == null) return null;
+        cmd = cmd.trim();
+        if (cmd.equals(RESTART)) return RESTART_SH;
+        if (SETTING.matcher(cmd).matches()) return cmd;
+        String own = "/data/data/" + java.util.regex.Pattern.quote(pkg) + "/";
+        if (cmd.matches("sh " + own + "(files|cache)/(clean|scan|usb-delete|ccnc-collect|ccnc-copy)\\.sh( " + SAFE + ")*")
+                && !cmd.contains("..")) return cmd;
+        if (cmd.matches("rm -rf (/dev/ccnc-storage|" + own + "cache/ccnc-(raw|clean))( " + own + "cache/ccnc-(raw|clean))?")) return cmd;
+        {
+            String hc = HomeChoice.command("@APK@", "@WHAT@");
+            int a = hc.indexOf("@APK@"), w = hc.indexOf("@WHAT@");
+            if (cmd.length() > hc.length() - 11 && cmd.startsWith(hc.substring(0, a))) {
+                String rest = cmd.substring(a);
+                String mid = hc.substring(a + 5, w);
+                int m = rest.indexOf(mid);
+                if (m > 0) {
+                    String apk = rest.substring(0, m), what = rest.substring(m + mid.length());
+                    if (apk.matches("/data/app/" + java.util.regex.Pattern.quote(pkg) + "-[0-9]+\\.apk") && what.matches("[a-z]+")) return cmd;
+                }
+            }
+        }
+        return null;
+    }
 
     private static final Semaphore SLOTS = new Semaphore(4);
 
@@ -87,7 +135,13 @@ public final class RootServer {
     private static void serve(LocalSocket s) {
         try {
             int uid = s.getPeerCredentials().getUid();
-            if (uid != 0 && !allowed().contains(uid)) { System.out.println("refused uid " + uid); return; }
+            String pkg = allowed().get(uid);
+            if (pkg == null) { System.out.println("refused uid " + uid); return; }
+            // The name alone isn't enough: an app installed under a ccNC name after ours was removed has another signer.
+            if (!signedLikeUs(packagesXml(), pkg, expectedSigner())) {
+                System.out.println("refused uid " + uid + " (" + pkg + "): not signed with ccNC's key");
+                return;
+            }
             s.setSoTimeout(30000);   // the request comes at once; a client that never ends it doesn't hold a thread
             String req = new String(readAll(s.getInputStream(), 64 * 1024), "UTF-8");
             String[] p = req.split("\n", 3);
@@ -98,7 +152,13 @@ public final class RootServer {
             if (!SLOTS.tryAcquire()) { out.write(("ccNC root service is busy\n" + END + "exit 3\n").getBytes("UTF-8")); return; }
             try {
                 System.out.println("uid " + uid + ": " + (p[2].length() > 200 ? p[2].substring(0, 200) + "…" : p[2]));
-                int code = exec(p[2], timeout, out);
+                String run = permit(p[2], pkg);
+                if (run == null) {
+                    System.out.println("refused: not a command ccNC sends");
+                    out.write(("ccNC's root service runs only ccNC's own commands\n" + END + "exit 13\n").getBytes("UTF-8"));
+                    return;
+                }
+                int code = exec(run, timeout, out);
                 synchronized (out) {
                     out.write(("\n" + END + "exit " + code + "\n").getBytes("UTF-8"));
                     out.flush();
@@ -154,9 +214,75 @@ public final class RootServer {
         e.remove("ANDROID_DNS_MODE");
     }
 
-    /** The uids of the ccNC apps installed now. */
-    private static Set<Integer> allowed() {
-        Set<Integer> r = new HashSet<Integer>();
+    /** The SHA-256 of ccNC's APK signing certificate (the mod's bin/app-signer, written by the build), null if unreadable. */
+    private static String expectedSigner() {
+        String dir = System.getenv("HMGAPI_MOD_DIR");
+        if (dir == null || dir.length() == 0) return null;
+        String s = readText(dir + "/bin/app-signer");
+        s = s == null ? null : s.trim();
+        return s != null && s.matches("[0-9a-fA-F]{64}") ? s : null;
+    }
+
+    /**
+     * The package manager's record. While it rewrites packages.xml it first moves the last whole copy to
+     * packages-backup.xml, so a packages.xml that's missing or cut short (no closing tag) means: read the backup.
+     * A whole packages.xml is always the answer, even when it refuses.
+     */
+    static String packagesXml() {
+        String x = readText("/data/system/packages.xml");
+        if (x != null && x.contains("</packages>")) return x;
+        String b = readText("/data/system/packages-backup.xml");
+        return b != null && b.contains("</packages>") ? b : null;
+    }
+
+    private static String readText(String path) {
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(path);
+            try { return new String(readAll(in, 64 * 1024 * 1024), "UTF-8"); } finally { in.close(); }
+        } catch (Throwable t) { return null; }
+    }
+
+    /**
+     * {@code pkg} is signed with exactly one certificate whose SHA-256 is {@code sha256}, by the package manager's own
+     * record (packages.xml: each package's {@code <sigs>} names a cert index; the first use of an index carries its key,
+     * the DER certificate in hex). Anything missing or unreadable: false.
+     */
+    static boolean signedLikeUs(String xml, String pkg, String sha256) {
+        if (xml == null || pkg == null || sha256 == null) return false;
+        try {
+            java.util.Map<String, String> keys = new java.util.HashMap<String, String>();
+            java.util.regex.Matcher k = java.util.regex.Pattern.compile("<cert index=\"([0-9]+)\" key=\"([0-9a-fA-F]+)\"").matcher(xml);
+            while (k.find()) keys.put(k.group(1), k.group(2));
+            int at = xml.indexOf("<package name=\"" + pkg + "\"");
+            if (at < 0 || xml.indexOf("<package name=\"" + pkg + "\"", at + 1) >= 0) return false;
+            int end = xml.indexOf("</package>", at);
+            if (end < 0) return false;
+            String block = xml.substring(at, end);
+            int sigs = block.indexOf("<sigs ");
+            if (sigs < 0) return false;
+            int sigsEnd = block.indexOf("</sigs>", sigs);
+            if (sigsEnd < 0) return false;
+            java.util.regex.Matcher c = java.util.regex.Pattern.compile("<cert index=\"([0-9]+)\"").matcher(block.substring(sigs, sigsEnd));
+            String index = null;
+            int n = 0;
+            while (c.find()) { index = c.group(1); n++; }
+            if (n != 1) return false;
+            String hex = keys.get(index);
+            if (hex == null || hex.length() % 2 != 0) return false;
+            byte[] der = new byte[hex.length() / 2];
+            for (int i = 0; i < der.length; i++) der[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(der);
+            StringBuilder b = new StringBuilder();
+            for (byte x : d) b.append(String.format("%02x", x & 0xff));
+            return b.toString().equalsIgnoreCase(sha256.trim());
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** The uids of the ccNC apps installed now, with their package. */
+    private static java.util.Map<Integer, String> allowed() {
+        java.util.Map<Integer, String> r = new java.util.HashMap<Integer, String>();
         Set<String> want = new HashSet<String>();
         for (String a : APPS) want.add(a);
         try {
@@ -165,7 +291,7 @@ public final class RootServer {
                 String l;
                 while ((l = in.readLine()) != null) {
                     String[] f = l.split(" ");
-                    if (f.length > 1 && want.contains(f[0])) try { r.add(Integer.parseInt(f[1])); } catch (NumberFormatException ignored) { }
+                    if (f.length > 1 && want.contains(f[0])) try { r.put(Integer.parseInt(f[1]), f[0]); } catch (NumberFormatException ignored) { }
                 }
             } finally { in.close(); }
         } catch (Throwable t) { System.out.println("packages.list: " + t); }

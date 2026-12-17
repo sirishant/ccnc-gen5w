@@ -64,14 +64,16 @@ public final class Art {
 
     public static void main(String[] a) throws Exception {
         System.setProperty("java.awt.headless", "true");
-        if (a.length != 1) { System.err.println("usage: Art <outdir>"); System.exit(2); }
+        boolean creta = a.length == 2 && "--su2iev-260902".equals(a[1]);
+        if (a.length != 1 && !creta) { System.err.println("usage: Art <outdir> [--su2iev-260902]"); System.exit(2); }
         Art p = new Art(new File(a[0], "rearcam"));
-        for (Look l : new Look[]{DAY, NIGHT}) p.draw(l);
+        if (creta) p.draw(NIGHT, true);
+        else for (Look l : new Look[]{DAY, NIGHT}) p.draw(l, false);
         p.list(new File(a[0], "rearcam.list"));
     }
 
-    private void draw(Look l) throws IOException {
-        String d = l.dir;
+    private void draw(Look l, boolean creta) throws IOException {
+        String d = creta ? DAY.dir : l.dir;
         // Camera-view buttons (the column beside the camera image): the plate behind each icon (a 28x28 9-patch,
         // stretched to the button) and the glow behind the selected one.
         nine("view", d + "cam_bg_view_button.9.png", plate(28, 28, l), xy(14, 15), xy(14, 15));
@@ -82,24 +84,35 @@ public final class Art {
         png("back", d + "cam_btn_back_p.png", back(69, l, l.press, 255));
         png("back", d + "cam_btn_back_d.png", back(69, l, l.card, 90));
         // The wider back button of the rear-view-mirror camera screen (day set only in the stock app).
-        if (l == DAY) {
+        if (creta || l == DAY) {
             png("backwide", d + "cam_btn_back_drvm_n.png", back(141, 84, l, l.card, 255));
             png("backwide", d + "cam_btn_back_drvm_p.png", back(141, 84, l, l.press, 255));
         }
 
-        // The round bottom-row button plate (36x36 9-patch: a circle that stretches into a pill).
-        nine("round", d + "cam_btn_bg_bottom_nor.9.png", disc(36, l.card, l.border, 0), xy(17, 18), xy(17, 18));
-        nine("round", d + "cam_btn_bg_bottom_push.9.png", disc(36, l.press, l.border, 0), xy(17, 18), xy(17, 18));
-        nine("round", d + "cam_btn_bg_bottom_sel.9.png", disc(36, l.card, 0, ACCENT), xy(17, 18), xy(15, 19));
-        nine("round", d + "cam_btn_bg_bottom_dis.9.png", fade(disc(36, l.card, l.border, 0), 110), xy(17, 18), xy(17, 18));
+        if (creta) {
+            // Keep the rounded corners outside every stretch band on the wide factory buttons.
+            for (String state : new String[]{"nor", "push", "sel", "dis"}) {
+                BufferedImage button = widePlate(l, "push".equals(state), "sel".equals(state));
+                nine("round", d + "cam_btn_bg_bottom_" + state + ".9.png",
+                        "dis".equals(state) ? fade(button, 110) : button, xy(17, 121), xy(16, 60));
+            }
+        } else {
+            // The round bottom-row button plate (36x36 9-patch: a circle that stretches into a pill).
+            nine("round", d + "cam_btn_bg_bottom_nor.9.png", disc(36, l.card, l.border, 0), xy(17, 18), xy(17, 18));
+            nine("round", d + "cam_btn_bg_bottom_push.9.png", disc(36, l.press, l.border, 0), xy(17, 18), xy(17, 18));
+            nine("round", d + "cam_btn_bg_bottom_sel.9.png", disc(36, l.card, 0, ACCENT), xy(17, 18), xy(15, 19));
+            nine("round", d + "cam_btn_bg_bottom_dis.9.png", fade(disc(36, l.card, l.border, 0), 110), xy(17, 18), xy(17, 18));
+        }
 
         // Plus / minus (120x72: a 58 px button in the middle), with and without the "ic" name.
         for (String s : new String[]{"plus", "minus"}) {
             boolean plus = s.equals("plus");
             for (String ic : new String[]{"", "_ic"}) {
-                png("plusminus", d + "cam_btn_" + s + ic + "_nor.png", round(120, 72, 58, l, l.card, plus, 255));
-                png("plusminus", d + "cam_btn_" + s + ic + "_push.png", round(120, 72, 58, l, l.press, plus, 255));
-                png("plusminus", d + "cam_btn_" + s + ic + "_dis.png", round(120, 72, 58, l, l.card, plus, 90));
+                boolean compact = creta && ic.isEmpty();
+                int w = compact ? 69 : 120, h = compact ? 69 : 72;
+                png("plusminus", d + "cam_btn_" + s + ic + "_nor.png", round(w, h, 58, l, l.card, plus, 255));
+                png("plusminus", d + "cam_btn_" + s + ic + "_push.png", round(w, h, 58, l, l.press, plus, 255));
+                png("plusminus", d + "cam_btn_" + s + ic + "_dis.png", round(w, h, 58, l, l.card, plus, 90));
             }
         }
 
@@ -112,10 +125,11 @@ public final class Art {
             png("zoom", d + "cam_btn_zoom_" + s + "_dis.png", square(96, l, l.card, 0, plus, 90));
         }
 
-        // Brightness / contrast bars (774x15 tracks; the five-step ones fill from the middle, x = 387).
-        png("bars", d + "cam_etc_bar_5_bg.png", track(774, 15, 1, 772, l.track, -1, -1));
-        png("bars", d + "cam_etc_bar_5_bar_plus.png", track(774, 15, 1, 772, l.track, 387, 772));
-        png("bars", d + "cam_etc_bar_5_bar_minus.png", track(774, 15, 1, 772, l.track, 1, 386));
+        // Legacy Creta controls use separate widths for the track and the directional fills.
+        int width = creta ? 540 : 774;
+        png("bars", d + "cam_etc_bar_5_bg.png", creta ? compactTrack(l) : track(774, 15, 1, 772, l.track, -1, -1));
+        png("bars", d + "cam_etc_bar_5_bar_plus.png", track(width, 15, 1, width - 2, l.track, width / 2, width - 2));
+        png("bars", d + "cam_etc_bar_5_bar_minus.png", track(width, 15, 1, width - 2, l.track, 1, width / 2 - 1));
         png("bars", d + "cam_etc_bar_5_bg_new.png", segments(774, 15, l.track, -1, -1));
         png("bars", d + "cam_etc_bar_plus.png", segments(774, 15, l.track, 388, 770));
         png("bars", d + "cam_etc_bar_minus.png", segments(774, 15, l.track, 3, 386));
@@ -231,6 +245,20 @@ public final class Art {
         return im;
     }
 
+    private static BufferedImage widePlate(Look l, boolean pressed, boolean selected) {
+        BufferedImage im = image(136, 76);
+        Graphics2D g = g(im);
+        g.setColor(c(pressed ? l.press : l.card));
+        g.fill(new RoundRectangle2D.Double(0, 0, 136, 76, 26, 26));
+        g.setColor(c(selected ? ACCENT : l.border));
+        float stroke = selected ? 3f : 1f;
+        g.setStroke(new BasicStroke(stroke));
+        g.draw(new RoundRectangle2D.Double(stroke / 2, stroke / 2, 136 - stroke, 76 - stroke,
+                26 - stroke, 26 - stroke));
+        g.dispose();
+        return im;
+    }
+
     private static BufferedImage fade(BufferedImage im, int a) {
         for (int y = 0; y < im.getHeight(); y++)
             for (int x = 0; x < im.getWidth(); x++) im.setRGB(x, y, alpha(im.getRGB(x, y), a));
@@ -292,6 +320,17 @@ public final class Art {
             g.setColor(c(ACCENT));
             g.fill(t.rr());
         }
+        g.dispose();
+        return im;
+    }
+
+    /** Ten 34 px steps aligned with the Creta's separate fill sprites, separated by 2 px gaps. */
+    private static BufferedImage compactTrack(Look l) {
+        BufferedImage im = image(364, 15);
+        Graphics2D g = g(im);
+        g.setColor(c(l.track));
+        for (int x = 3; x <= 327; x += 36)
+            g.fill(new RoundRectangle2D.Double(x, 3, 34, 9, 4, 4));
         g.dispose();
         return im;
     }

@@ -639,6 +639,13 @@ public final class DevMenu {
      *   3. root copies only the cleaned files to the stick and deletes both private copies.
      * The raw logs never reach the stick. Returns root()'s report; on success its output has a line "DIR <folder>".
      */
+    /** The user name Android 4.4's toolbox chown takes for an app uid ("u0_a45" for 10045), "uid:uid" form. */
+    static String appUser(int uid) {
+        int user = uid / 100000, app = uid % 100000;
+        String n = app >= 10000 ? "u" + user + "_a" + (app - 10000) : String.valueOf(uid);
+        return n + ":" + n;
+    }
+
     static String writeLogs(Context c, String summary) {
         String usb = usbStick();
         if (usb == null) return "No USB stick.";
@@ -646,6 +653,7 @@ public final class DevMenu {
         File cache = c.getCacheDir();
         File raw = new File(cache, "ccnc-raw"), clean = new File(cache, "ccnc-clean");
         File collect = new File(cache, "ccnc-collect.sh"), copy = new File(cache, "ccnc-copy.sh");
+        String owner = appUser(android.os.Process.myUid());
         try {
             write(collect, "R=\"$1\"\n"
                     + "rm -rf \"$R\"; mkdir -p \"$R\" || exit 1\n"
@@ -663,11 +671,13 @@ public final class DevMenu {
                     + "nemesis livepatch status > \"$R/livepatch.txt\" 2>&1\n"
                     + "for f in " + LP_DIR + "/*; do [ -f \"$f\" ] && echo \"$f: $(cat \"$f\")\"; done >> \"$R/livepatch.txt\" 2>&1\n"
                     + "ls -lR " + DIR + " > \"$R/ccnc-files.txt\" 2>&1\n"
-                    + "for f in /data/hmgapi/logs/ccnc-gen5w/*.log; do [ -f \"$f\" ] && cat \"$f\"; done > \"$R/hmgapi-mod.txt\" 2>&1\n"
+                    + "for f in /data/hmgapi/logs/ccnc-gen5w/*.log /data/hmgapi/logs/ccnc-creta/*.log; do [ -f \"$f\" ] && cat \"$f\"; done > \"$R/hmgapi-mod.txt\" 2>&1\n"
                     + "cat /data/data/dev.ccnc.home/files/startup.log > \"$R/startup-diary.txt\" 2>&1\n"
                     + "[ -f /data/anr/traces.txt ] && cp /data/anr/traces.txt \"$R/anr-traces.txt\"\n"
                     + "ls -l /data/tombstones > \"$R/tombstones.txt\" 2>&1\n"
-                    + "chmod 777 \"$R\"; chmod 666 \"$R\"/*\n"
+                    // Creta fork: the raw logs are this app's alone (its uid, 700/600), not world-readable while it cleans them
+                    + "chown " + owner + " \"$R\" && chmod 700 \"$R\" || exit 1\n"
+                    + "for f in \"$R\"/*; do chown " + owner + " \"$f\" && chmod 600 \"$f\" || exit 1; done\n"
                     + "echo collected\n"
                     + "exit 0\n");
             write(copy, "D=\"$1/ccNC logs/$2\"\n"
@@ -833,7 +843,8 @@ public final class DevMenu {
         if (mod) {
             // Once the service has run the command, its answer stands (no second run through NEMESIS); NEMESIS only
             // when the service isn't there.
-            Object[] r = RootServer.run(cmd, timeoutMs);
+            // A restart goes through HMG-API's gear check (RootServer.RESTART), not straight to setprop.
+            Object[] r = RootServer.run("setprop sys.powerctl reboot".equals(cmd) ? RootServer.RESTART : cmd, timeoutMs);
             int code = (Integer) r[0];
             String o = (String) r[1];
             if (o.length() > 1500) o = "…" + o.substring(o.length() - 1500);

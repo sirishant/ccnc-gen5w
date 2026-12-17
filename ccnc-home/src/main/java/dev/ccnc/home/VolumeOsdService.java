@@ -57,11 +57,29 @@ public final class VolumeOsdService extends Service {
     private final Runnable closer = new Runnable() { @Override public void run() { detach(); } };
     private HandlerThread pollThread;
     private Handler pollH;
-    private int tickN;
+    private int tickN, pollFails;
+    private boolean alive;
+
+    /** Creta fork: the marker the HMG-API mod's volume hook looks for ({@link VolumeBarAlive}). */
+    private void alive(boolean on) {
+        alive = on;
+        try {
+            Intent m = new Intent(this, VolumeBarAlive.class);
+            if (on) startService(m); else stopService(m);
+            Log.i(TAG, "ccNC volume bar " + (on ? "ready" : "can't read the volume: stock strip"));
+        } catch (Throwable t) { Log.w(TAG, "volume bar marker", t); }
+    }
     private volatile boolean barOff;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            try { poll(); } catch (Throwable t) { Log.w(TAG, "poll", t); }
+            try {
+                poll();
+                if (pollFails > 0 || !alive) alive(true);
+                pollFails = 0;
+            } catch (Throwable t) {
+                if (pollFails++ < 3) Log.w(TAG, "poll", t);
+                if (pollFails == 5) alive(false);   // the car's volume can't be read: the stock strip takes over
+            }
             pollH.postDelayed(this, POLL_MS);
         }
     };
@@ -113,7 +131,7 @@ public final class VolumeOsdService extends Service {
         // makes, also when ccNC got no signal for it (StartupDiary.track only writes when it changes).
         if (++tickN % 12 == 0) StartupDiary.track(this, "monitor");
         // The volume step turned off in ccNC Setup (and rebuilt): the Gen5W strip is back, so ccNC's bar stays out.
-        if (tickN % 12 == 1) barOff = dev.ccnc.common.SystemChanges.volumeBarOff();
+        if (tickN % 12 == 1) barOff = dev.ccnc.common.SystemChanges.volumeBarOff(this);
         // The active stream on every check: Android Auto / CarPlay guidance switches it for each prompt, and a
         // stream that only became active isn't a volume change (it showed the bar on every turn-by-turn prompt).
         if (mCur != null) {
@@ -123,7 +141,8 @@ public final class VolumeOsdService extends Service {
         boolean mute = false;
         if (mMute != null) try { mute = (Boolean) mMute.invoke(mgr); } catch (Throwable t) { }
         // Shown only when the same stream's level or mute changes; a switch of stream just takes its level quietly.
-        boolean changed = lastStream >= 0 && stream == lastStream && (v != last || mute != lastMute);
+        // Creta fork: a change of mute always shows, also with a switch of stream (the stock strip may be hidden).
+        boolean changed = lastStream >= 0 && (mute != lastMute || stream == lastStream && v != last);
         if (logged++ < 3 || changed) Log.i(TAG, "stream=" + stream + " vol=" + v + " mute=" + mute + " label=" + label(stream));
         last = v; lastMute = mute; lastStream = stream;
         if (changed && !barOff) {
@@ -234,6 +253,7 @@ public final class VolumeOsdService extends Service {
     @Override public void onDestroy() {
         h.removeCallbacksAndMessages(null); if (pollH != null) pollH.removeCallbacksAndMessages(null);
         if (pollThread != null) pollThread.quit();
+        if (alive) alive(false);
         removeVolWindow(); detachTop();
         if (np != null) np.stop(); if (phoneInfo != null) phoneInfo.stop();
         super.onDestroy();

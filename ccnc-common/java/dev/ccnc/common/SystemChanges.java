@@ -17,8 +17,9 @@ import java.io.File;
  *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
  * /data/ccnc belongs to root, so the writes go through NEMESIS root ({@link DevMenu#root}).
- * The HMG-API mod ({@link Backend#hmgapi}) has no LivePatch steps yet (they wait for HMG-API hook points): those
- * switches aren't listed in Setup and can't be changed ({@link #available}); the runtime ones work as in the package.
+ * The HMG-API mod ({@link Backend#hmgapi}) makes the LivePatch steps' changes with hooks instead (the mod's hooks.jar):
+ * nothing is rebuilt and no restart is needed. Each hook reads its switch, Settings.Global ccnc_change_<step> ("0" =
+ * off, anything else or nothing = on), each time it acts, so a switch takes effect the next time that screen comes.
  */
 public final class SystemChanges {
     private SystemChanges() {}
@@ -65,9 +66,9 @@ public final class SystemChanges {
             new Step("usbfiles", LIVEPATCH, "ccNC USB Messages",
                     "Turning this off will use the stock \"No supported files\" popup.",
                     "Turn this on to use ccNC's popup for USB sticks."),
-            new Step("lowbattery", LIVEPATCH, "ccNC Low Battery Popup",
-                    "Turning this off will use the stock Gen5W low battery popup.",
-                    "Turn this on to use ccNC's low battery popup."),
+            new Step("lowbattery", LIVEPATCH, Backend.hmgapi() ? "ccNC EV Warning Style" : "ccNC Low Battery Popup",
+                    Backend.hmgapi() ? "Use factory styling for new EV warnings." : "Turning this off will use the stock Gen5W low battery popup.",
+                    Backend.hmgapi() ? "Style low battery, charging fault and climate warnings." : "Turn this on to use ccNC's low battery popup."),
             new Step("consent", LIVEPATCH, "ccNC Start-Up Profile Chooser",
                     "Turning this off will use the stock Gen5W start-up screen.",
                     "Turn this on to use ccNC's profile chooser."),
@@ -117,10 +118,19 @@ public final class SystemChanges {
         return null;
     }
 
-    /** The change can be made with the way ccNC is installed (the HMG-API mod has no LivePatch steps yet). */
-    public static boolean available(Step s) { return s.kind == RUNTIME || !Backend.hmgapi(); }
+    /** Advertise only changes this backend can deliver. New LivePatch steps
+     * need a corresponding provider before appearing on HMG-API. */
+    public static boolean available(Step s) {
+        if (s.kind != LIVEPATCH || !Backend.hmgapi()) return true;
+        return "climate".equals(s.id) || "volume".equals(s.id) || "sideosd".equals(s.id)
+                || "usbfiles".equals(s.id) || "lowbattery".equals(s.id) || "consent".equals(s.id) || "welcome".equals(s.id);
+    }
 
-    static final String NOT_IN_MOD = "Not available with HMG-API yet.";
+    /** The HMG-API mod's switch for a LivePatch step's hook (Settings.Global; "0" = off). Read by the mod's hooks.jar. */
+    public static String hookKey(String id) { return "ccnc_change_" + id; }
+
+    private static boolean hooks(Step s) { return s.kind == LIVEPATCH && Backend.hmgapi(); }
+
 
     /** The Settings.Global key of a RUNTIME step: "0" = off, anything else (or nothing) = on. */
     private static String runtimeKey(String id) { return id.equals("callscreen") ? CALLSCREEN : HARDKEYS; }
@@ -133,8 +143,8 @@ public final class SystemChanges {
 
     /** What the owner asked for (on unless turned off). */
     public static boolean wanted(Context c, Step s) {
-        if (s.kind == RUNTIME) {
-            try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), runtimeKey(s.id))); }
+        if (s.kind == RUNTIME || hooks(s)) {
+            try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), hooks(s) ? hookKey(s.id) : runtimeKey(s.id))); }
             catch (Throwable t) { return true; }
         }
         return !new File(OFF_DIR + "/" + s.id).exists();
@@ -146,12 +156,32 @@ public final class SystemChanges {
         return r == null ? "" : r.trim();
     }
 
-    /** ccNC Home: the volume step is turned off and was rebuilt that way, so the stock strip is back and ccNC's bar stays out. */
-    public static boolean volumeBarOff() { return Backend.hmgapi() || "off".equals(record("volume")); }
+    /**
+     * ccNC Home: the volume step is turned off and was rebuilt that way, so the stock strip is back and ccNC's bar stays out.
+     * The HMG-API mod: ccNC's bar shows only while the mod's volume hook is in system_server (it sets {@link #VOLUME_HOOK})
+     * and its switch is on; otherwise the stock strip is what shows, never both.
+     */
+    public static boolean volumeBarOff(Context c) {
+        if (!Backend.hmgapi()) return "off".equals(record("volume"));
+        return !"1".equals(StartupScreen.prop(VOLUME_HOOK)) || !wanted(c, step("volume"));
+    }
+
+    /**
+     * The step's change is in effect: the NEMESIS package's step was applied; the HMG-API mod's hook is switched on (its
+     * hook acts as soon as its app runs).
+     */
+    public static boolean active(Context c, String id) {
+        Step s = step(id);
+        if (s != null && hooks(s)) return wanted(c, s);
+        return "applied".equals(record(id));
+    }
+
+    /** Set to 1 by the HMG-API mod's hooks.jar in system_server once its volume strip hook is in. */
+    public static final String VOLUME_HOOK = "sys.ccnc.volume_hook";
 
     /** A LivePatch step whose files don't match what the owner asked for yet: {@link #apply} rebuilds them. */
     public static boolean needsApply(Context c, Step s) {
-        if (s.kind != LIVEPATCH || !available(s)) return false;
+        if (s.kind != LIVEPATCH || hooks(s)) return false;
         String r = record(s.id);
         boolean want = wanted(c, s);
         if (want && s.id.equals("rearcam") && (r.equals("applied") || r.equals("unsupported"))
@@ -195,9 +225,8 @@ public final class SystemChanges {
     /** The one line under a step's switch: what the switch does, unless the car's state needs saying instead. */
     public static String caption(Context c, Step s, String mounts) {
         final String later = "Takes effect after a restart.";
-        if (!available(s)) return NOT_IN_MOD;
         boolean want = wanted(c, s);
-        if (s.kind == RUNTIME) return want ? s.whenOn : s.whenOff;
+        if (s.kind == RUNTIME || hooks(s)) return want ? s.whenOn : s.whenOff;
         String r = record(s.id);
         if (needsApply(c, s)) return later;
         if (s.kind == LIVEPATCH && restartPending(s.id) && (r.equals("off") || r.equals("applied"))) return later;
@@ -214,10 +243,9 @@ public final class SystemChanges {
      * keys apply at once. Returns null when done, else why not.
      */
     public static String set(Step s, boolean on) {
-        if (!available(s)) return NOT_IN_MOD;
         String cmd;
-        if (s.kind == RUNTIME) {
-            cmd = "settings put global " + runtimeKey(s.id) + " " + (on ? "1" : "0");
+        if (s.kind == RUNTIME || hooks(s)) {
+            cmd = "settings put global " + (hooks(s) ? hookKey(s.id) : runtimeKey(s.id)) + " " + (on ? "1" : "0");
         } else {
             cmd = on ? "rm -f " + OFF_DIR + "/" + s.id
                     : "mkdir -p " + OFF_DIR + " && chmod 755 " + OFF_DIR + " && echo off > " + OFF_DIR + "/" + s.id

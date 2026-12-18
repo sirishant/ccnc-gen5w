@@ -170,6 +170,7 @@ final class Hearing {
             loading.delete();
             if (commands == 0) return false;
             loadedLang = want;
+            if (VoiceFiles.integrated(app)) delete(new File(app.getFilesDir(), "en-us-0.15"));
             Log.i(Brain.TAG, "speech recognition ready: model " + (t1 - t0) + " ms, phrases " + (SystemClock.uptimeMillis() - t1) + " ms");
             return true;
         } catch (Throwable t) {   // Java trouble (storage full, say): try again next time
@@ -203,7 +204,12 @@ final class Hearing {
                     nothing(s, l, NO_MIC);
                     return;
                 }
+                if (s != session) return;
                 rec.startRecording();
+                if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                    nothing(s, l, NO_MIC);
+                    return;
+                }
             }
             Vosk.reset(commands);
             short[] buf = new short[RATE / 30];   // about 30 level updates a second
@@ -251,7 +257,7 @@ final class Hearing {
                         if (text.isEmpty()) { nothing(s, l, NOT_HEARD); return; }
                     } else if (!spoke && t > silentMs) { nothing(s, l, NOT_HEARD); return; }
                 }
-                if (text != null && !text.isEmpty()) { Log.i(Brain.TAG, "heard: " + text); heard(s, l, text, Arrays.copyOf(audio, have)); return; }
+                if (text != null && !text.isEmpty()) { if (!VoiceFiles.integrated(app)) Log.i(Brain.TAG, "heard: " + text); heard(s, l, text, Arrays.copyOf(audio, have)); return; }
             }
         } catch (Throwable t) {
             Log.e(Brain.TAG, "listening failed", t);
@@ -341,6 +347,14 @@ final class Hearing {
         File tmp = new File(app.getFilesDir(), MODEL_DIR + ".tmp");
         delete(tmp);
         delete(dir);
+        if (VoiceFiles.integrated(app)) {
+            // Keep the previous app's usable model until this one has loaded successfully.
+            delete(new File(app.getFilesDir(), "unpacking"));
+            if (app.getFilesDir().getUsableSpace() < 180L * 1024 * 1024) {
+                Log.w(Brain.TAG, "not enough free storage for the speech model");
+                return null;
+            }
+        }
         try {
             copy(am, MODEL_DIR, tmp);
             write(new File(tmp, MARK), stamp);

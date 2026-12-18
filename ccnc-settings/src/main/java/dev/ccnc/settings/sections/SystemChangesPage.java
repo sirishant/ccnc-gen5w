@@ -44,6 +44,19 @@ public final class SystemChangesPage {
             p.note("System changes can only be turned off on the car.");
             return;
         }
+        if (dev.ccnc.common.Backend.hmgapi()) {
+            final android.content.ComponentName voice = new android.content.ComponentName(
+                    "dev.ccnc.voice.preview", "dev.ccnc.voice.VoiceActivity");
+            android.content.pm.PackageManager pm = x.getPackageManager();
+            if (pm.checkSignatures(x.getPackageName(), voice.getPackageName()) == android.content.pm.PackageManager.SIGNATURE_MATCH
+                    && new android.content.Intent().setComponent(voice).resolveActivityInfo(pm, 0) != null) {
+                p.button("Open ccNC Voice", h -> {
+                    try { h.activity().startActivity(new android.content.Intent().setComponent(voice)); }
+                    catch (RuntimeException e) { Log.w("ccncSetup", "Voice unavailable", e); }
+                });
+                p.note("For steering control, turn off Swap voice press and hold in Projection Extras, then enable Hold for ccNC Voice in HMG-API.");
+            }
+        }
         open = true;
         if (applying) p.note("Applying your changes. This takes a few minutes; keep the car on.");
         if (problem != null) p.note("Didn't work: " + problem);
@@ -117,11 +130,11 @@ public final class SystemChangesPage {
         p.choice("Car Colour", SystemChanges.PAINT_LABELS, new Fn.Int() {
             @Override public int get() {
                 synchronized (writing) { Boolean w = writing.get(PAINT); if (w != null) return paintSaving; }
-                return SystemChanges.paintWanted();
+                return SystemChanges.paintWanted(x);
             }
         }, new Fn.SetInt() {
             @Override public void set(final int i) {
-                if (applying || i == SystemChanges.paintWanted()) return;
+                if (applying || i == SystemChanges.paintWanted(x)) return;
                 synchronized (writing) { if (writing.containsKey(PAINT)) return; writing.put(PAINT, true); paintSaving = i; }
                 host.refresh();
                 new Thread(new Runnable() { @Override public void run() {

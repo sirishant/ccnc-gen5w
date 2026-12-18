@@ -13,7 +13,9 @@ final class Vosk {
     static synchronized boolean load() {
         if (loaded == null) {
             try {
-                System.loadLibrary("vc");        // what Android 4.4 lacks; libvosk.so asks for it by name
+                // The x86_64 emulator uses the unmodified Vosk AAR. Only the car ARM build
+                // needs the compatibility symbols for Android 4.4.
+                if (!"x86_64".equals(android.os.Build.CPU_ABI)) System.loadLibrary("vc");
                 System.loadLibrary("vosk");
                 System.loadLibrary("ccncvosk");
                 logLevel(-1);                    // errors only

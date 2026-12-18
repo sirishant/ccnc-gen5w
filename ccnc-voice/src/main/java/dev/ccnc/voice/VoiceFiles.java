@@ -26,6 +26,9 @@ final class VoiceFiles {
     /** The languages a pack can add. */
     static final String[] PACKS = {FR, ES};
 
+    // The HMG-API build keeps Voice Preview's app id for in-place updates.
+    static boolean integrated(Context c) { return "dev.ccnc.voice.preview".equals(c.getPackageName()); }
+
     private static boolean said;
 
     /** The language Voice works in: the unit's, when its pack is installed (ccnc.voice.fr, ccnc.voice.es); else English,
@@ -51,6 +54,8 @@ final class VoiceFiles {
      *  there (or can't be read). A debuggable build (the emulator, which has no NEMESIS) also takes a copy in its own
      *  files: files/test-voice for English, files/test-voice-<lang> for a pack's language (run-as cp). */
     static File dir(Context c, String lang, String part) {
+        // Only load model files signed into this app, even if another installation exists.
+        if (integrated(c)) return null;
         boolean en = EN.equals(lang);
         String base = en ? DIR : String.format(PACK_DIR, lang);
         File d = new File(base, part);

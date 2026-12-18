@@ -66,14 +66,27 @@ public final class Art {
 
     public static void main(String[] a) throws Exception {
         System.setProperty("java.awt.headless", "true");
-        if (a.length != 1) { System.err.println("usage: Art <outdir>"); System.exit(2); }
+        boolean creta = a.length == 2 && "--su2iev-260902".equals(a[1]);
+        if (a.length != 1 && !creta) { System.err.println("usage: Art <outdir> [--su2iev-260902]"); System.exit(2); }
         Art p = new Art(new File(a[0], "rearcam"));
-        for (Look l : new Look[]{DAY, NIGHT}) p.draw(l);
+        if (creta) {
+            p.draw(NIGHT, true);
+            p.settingsCreta(NIGHT);
+            p.railCreta(NIGHT);
+            // Keep the avm-preview folder for offline AVM preview scripts.
+            Art preview = new Art(new File(a[0], "avm-preview"));
+            for (String state : new String[]{"nor", "push", "sel", "disable"}) {
+                BufferedImage plate = widePlate(NIGHT, "push".equals(state), "sel".equals(state), 138, 78);
+                preview.nine("avm", "co_btn_bg_bottom_" + state + ".9.png",
+                        "disable".equals(state) ? fade(plate, 110) : plate, xy(17, 121), xy(17, 61));
+            }
+        }
+        else for (Look l : new Look[]{DAY, NIGHT}) p.draw(l, false);
         p.list(new File(a[0], "rearcam.list"));
     }
 
-    private void draw(Look l) throws IOException {
-        String d = l.dir;
+    private void draw(Look l, boolean creta) throws IOException {
+        String d = creta ? DAY.dir : l.dir;
         // Camera-view buttons (the column beside the camera image): the plate behind each icon (a 28x28 9-patch,
         // stretched to the button) and the glow behind the selected one.
         nine("view", d + "cam_bg_view_button.9.png", plate(28, 28, l), xy(14, 15), xy(14, 15));
@@ -84,24 +97,35 @@ public final class Art {
         png("back", d + "cam_btn_back_p.png", back(69, l, l.press, 255));
         png("back", d + "cam_btn_back_d.png", back(69, l, l.card, 90));
         // The wider back button of the rear-view-mirror camera screen (day set only in the stock app).
-        if (l == DAY) {
+        if (creta || l == DAY) {
             png("backwide", d + "cam_btn_back_drvm_n.png", back(141, 84, l, l.card, 255));
             png("backwide", d + "cam_btn_back_drvm_p.png", back(141, 84, l, l.press, 255));
         }
 
-        // The round bottom-row button plate (36x36 9-patch: a circle that stretches into a pill).
-        nine("round", d + "cam_btn_bg_bottom_nor.9.png", disc(36, l.card, l.border, 0), xy(17, 18), xy(17, 18));
-        nine("round", d + "cam_btn_bg_bottom_push.9.png", disc(36, l.press, l.border, 0), xy(17, 18), xy(17, 18));
-        nine("round", d + "cam_btn_bg_bottom_sel.9.png", disc(36, l.card, 0, ACCENT), xy(17, 18), xy(15, 19));
-        nine("round", d + "cam_btn_bg_bottom_dis.9.png", fade(disc(36, l.card, l.border, 0), 110), xy(17, 18), xy(17, 18));
+        if (creta) {
+            // Keep the rounded corners outside every stretch band on the wide factory buttons.
+            for (String state : new String[]{"nor", "push", "sel", "dis"}) {
+                BufferedImage button = widePlate(l, "push".equals(state), "sel".equals(state), 136, 76);
+                nine("round", d + "cam_btn_bg_bottom_" + state + ".9.png",
+                        "dis".equals(state) ? fade(button, 110) : button, xy(17, 119), xy(16, 60));
+            }
+        } else {
+            // The round bottom-row button plate (36x36 9-patch: a circle that stretches into a pill).
+            nine("round", d + "cam_btn_bg_bottom_nor.9.png", disc(36, l.card, l.border, 0), xy(17, 18), xy(17, 18));
+            nine("round", d + "cam_btn_bg_bottom_push.9.png", disc(36, l.press, l.border, 0), xy(17, 18), xy(17, 18));
+            nine("round", d + "cam_btn_bg_bottom_sel.9.png", disc(36, l.card, 0, ACCENT), xy(17, 18), xy(15, 19));
+            nine("round", d + "cam_btn_bg_bottom_dis.9.png", fade(disc(36, l.card, l.border, 0), 110), xy(17, 18), xy(17, 18));
+        }
 
         // Plus / minus (120x72: a 58 px button in the middle), with and without the "ic" name.
         for (String s : new String[]{"plus", "minus"}) {
             boolean plus = s.equals("plus");
             for (String ic : new String[]{"", "_ic"}) {
-                png("plusminus", d + "cam_btn_" + s + ic + "_nor.png", round(120, 72, 58, l, l.card, plus, 255));
-                png("plusminus", d + "cam_btn_" + s + ic + "_push.png", round(120, 72, 58, l, l.press, plus, 255));
-                png("plusminus", d + "cam_btn_" + s + ic + "_dis.png", round(120, 72, 58, l, l.card, plus, 90));
+                boolean compact = creta && ic.isEmpty();
+                int w = compact ? 69 : 120, h = compact ? 69 : 72;
+                png("plusminus", d + "cam_btn_" + s + ic + "_nor.png", round(w, h, 58, l, l.card, plus, 255));
+                png("plusminus", d + "cam_btn_" + s + ic + "_push.png", round(w, h, 58, l, l.press, plus, 255));
+                png("plusminus", d + "cam_btn_" + s + ic + "_dis.png", round(w, h, 58, l, l.card, plus, 90));
             }
         }
 
@@ -114,10 +138,11 @@ public final class Art {
             png("zoom", d + "cam_btn_zoom_" + s + "_dis.png", square(96, l, l.card, 0, plus, 90));
         }
 
-        // Brightness / contrast bars (774x15 tracks; the five-step ones fill from the middle, x = 387).
-        png("bars", d + "cam_etc_bar_5_bg.png", track(774, 15, 1, 772, l.track, -1, -1));
-        png("bars", d + "cam_etc_bar_5_bar_plus.png", track(774, 15, 1, 772, l.track, 387, 772));
-        png("bars", d + "cam_etc_bar_5_bar_minus.png", track(774, 15, 1, 772, l.track, 1, 386));
+        // Legacy Creta controls use separate widths for the track and the directional fills.
+        int width = creta ? 540 : 774;
+        png("bars", d + "cam_etc_bar_5_bg.png", creta ? compactTrack(l) : track(774, 15, 1, 772, l.track, -1, -1));
+        png("bars", d + "cam_etc_bar_5_bar_plus.png", track(width, 15, 1, width - 2, l.track, width / 2, width - 2));
+        png("bars", d + "cam_etc_bar_5_bar_minus.png", track(width, 15, 1, width - 2, l.track, 1, width / 2 - 1));
         png("bars", d + "cam_etc_bar_5_bg_new.png", segments(774, 15, l.track, -1, -1));
         png("bars", d + "cam_etc_bar_plus.png", segments(774, 15, l.track, 388, 770));
         png("bars", d + "cam_etc_bar_minus.png", segments(774, 15, l.track, 3, 386));
@@ -137,7 +162,7 @@ public final class Art {
             png("checks", d + "co_btn_radio_" + on + "_push.png", radio(60, l, v, true));
         }
 
-        settings(l);
+        if (!creta) settings(l);
     }
 
     /**
@@ -197,6 +222,118 @@ public final class Art {
                 png("setpm", d + "set_btn_" + s + "_dis.png", round(120, 72, 58, slate, 0xFF2B3742, plus, 90));
             }
         }
+    }
+
+    /** Camera settings, popups, lists and sliders sized for SU2IEV 260902 (dark-only nodpi set). */
+    private void settingsCreta(Look l) throws IOException {
+        String d = DAY.dir;
+        int bar = 0xFF101922, line = 0xFF26313C, rowPress = 0xFF1F2B37, title = 0xFF223142;
+
+        png("screen", d + "co_bg.png", nightPage(1280, 720));
+        nine("screen", d + "co_bg_title_bar.9.png", solid(90, 90, bar), xy(44, 45), xy(45, 46));
+
+        nine("lines", d + "co_bg_list_line.9.png", hLine(60, 2, line), xy(30, 31), xy(1, 2));
+        png("lines", d + "co_bg_list_tabline.png", vLine(2, 540, line));
+
+        nine("list", d + "co_btn_bg_list_sel.9.png", listRow(375, 108, l, 0), xy(5, 370), xy(36, 37));
+        nine("list", d + "co_btn_bg_list_push.9.png", listRow(375, 108, l, rowPress), xy(5, 370), xy(36, 37));
+        nine("list", d + "co_btn_bg_list_focus.9.png", listRow(375, 108, l, 1), xy(5, 370), xy(36, 37));
+
+        // RSPA-shared co_bg_popup and co_btn_bg_bottom_* stay stock (rspa_main.xml uses both).
+        nine("popup", d + "co_bg_popup_title.9.png", solid(90, 90, title), xy(2, 88), xy(45, 46));
+
+        png("slider", d + "cam_btn_vol_box_nor.png", pillKnob(81, 39, l));
+        png("slider", d + "cam_btn_vol_bubble_01.png", bubble(81, 48, 0xFF2A3A4B));
+        png("slider", d + "cam_ic_pointer.png", pointer(30, 12, 0xFFA9B6C2));
+
+        Look slate = new Look(d, 0, 0x33FFFFFF, 0xFFFFFFFF, 0, 0, 0, 0);
+        for (String s : new String[]{"plus", "minus"}) {
+            boolean plus = s.equals("plus");
+            png("setpm", d + "set_btn_" + s + "_nor.png", round(120, 72, 58, slate, 0xFF2B3742, plus, 255));
+            png("setpm", d + "set_btn_" + s + "_push.png", round(120, 72, 58, slate, 0xFF0090B3, plus, 255));
+            png("setpm", d + "set_btn_" + s + "_dis.png", round(120, 72, 58, slate, 0xFF2B3742, plus, 90));
+        }
+    }
+
+    /** Rail background, left tabs and Creta-only grouped icons (home, rear assist) in ccNC palette. */
+    private void railCreta(Look l) throws IOException {
+        String d = DAY.dir;
+        nine("rail", d + "cam_bg_basic.9.png", solid(9, 9, 0xFF0B1117), xy(4, 5), xy(4, 5));
+        nine("tabs", d + "co_tab_left_nor.9.png", plate(50, 50, l), xy(25, 26), xy(24, 25));
+        nine("tabs", d + "co_tab_left_push.9.png", widePlate(l, true, false, 50, 50), xy(25, 26), xy(24, 25));
+        nine("tabs", d + "co_tab_left_sel.9.png", widePlate(l, false, true, 50, 50), xy(25, 26), xy(24, 25));
+
+        png("icons", d + "cam_ico_home_n.png", homeIcon(69, 87, 0xFFFFFFFF));
+        png("icons", d + "cam_ico_home_d.png", homeIcon(69, 87, 0x5AFFFFFF));
+        png("icons", d + "cam_ico_rear_ass_n.png", assistIcon(69, 87, false, 0xFFFFFFFF));
+        png("icons", d + "cam_ico_rear_ass_s.png", assistIcon(69, 87, false, ACCENT));
+        png("icons", d + "cam_ico_rear_ass_d.png", assistIcon(69, 87, false, 0x5AFFFFFF));
+        png("icons", d + "cam_ico_rear_ass_top_n.png", assistIcon(69, 87, true, 0xFFFFFFFF));
+        png("icons", d + "cam_ico_rear_ass_top_s.png", assistIcon(69, 87, true, ACCENT));
+        png("icons", d + "cam_ico_rear_ass_top_d.png", assistIcon(69, 87, true, 0x5AFFFFFF));
+    }
+
+    private static BufferedImage pillKnob(int w, int h, Look l) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        double r = h - 6;
+        g.setColor(c(l.card));
+        g.fill(new RoundRectangle2D.Double(3, 3, w - 6, h - 6, r, r));
+        g.setColor(c(ACCENT));
+        g.setStroke(new BasicStroke(3f));
+        g.draw(new RoundRectangle2D.Double(4.5, 4.5, w - 9, h - 9, r - 3, r - 3));
+        g.dispose();
+        return im;
+    }
+
+    private static BufferedImage homeIcon(int w, int h, int color) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setColor(c(color));
+        g.setStroke(new BasicStroke(3.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        double cx = w / 2.0, cy = h / 2.0;
+        Path2D roof = new Path2D.Double();
+        roof.moveTo(cx - 19, cy - 1);
+        roof.lineTo(cx, cy - 18);
+        roof.lineTo(cx + 19, cy - 1);
+        g.draw(roof);
+        Path2D body = new Path2D.Double();
+        body.moveTo(cx - 14, cy - 3);
+        body.lineTo(cx - 14, cy + 16);
+        body.lineTo(cx + 14, cy + 16);
+        body.lineTo(cx + 14, cy - 3);
+        g.draw(body);
+        g.draw(new RoundRectangle2D.Double(cx - 4.5, cy + 4, 9, 12, 3, 3));
+        g.dispose();
+        return im;
+    }
+
+    private static BufferedImage assistIcon(int w, int h, boolean top, int color) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setColor(c(color));
+        g.setStroke(new BasicStroke(3.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        double cx = w / 2.0, cy = h / 2.0;
+        // Minimal car silhouette + hitch/guide arc (top variant adds overhead split box)
+        if (top) {
+            g.draw(new RoundRectangle2D.Double(cx - 21, cy - 22, 18, 44, 6, 6));
+            g.draw(new RoundRectangle2D.Double(cx + 3, cy - 22, 18, 44, 6, 6));
+            g.draw(new RoundRectangle2D.Double(cx - 16, cy - 12, 8, 20, 4, 4));
+            g.draw(new Line2D.Double(cx + 8, cy + 12, cx + 16, cy + 12));
+            g.draw(new Line2D.Double(cx + 12, cy + 4, cx + 12, cy + 16));
+        } else {
+            g.draw(new RoundRectangle2D.Double(cx - 12, cy - 22, 24, 30, 8, 8));
+            Path2D beam = new Path2D.Double();
+            beam.moveTo(cx - 8, cy + 12);
+            beam.lineTo(cx - 18, cy + 25);
+            beam.moveTo(cx + 8, cy + 12);
+            beam.lineTo(cx + 18, cy + 25);
+            beam.moveTo(cx - 13, cy + 21);
+            beam.lineTo(cx + 13, cy + 21);
+            g.draw(beam);
+        }
+        g.dispose();
+        return im;
     }
 
     // ---------------------------------------------------------------- drawing
@@ -294,6 +431,20 @@ public final class Art {
         return im;
     }
 
+    private static BufferedImage widePlate(Look l, boolean pressed, boolean selected, int width, int height) {
+        BufferedImage im = image(width, height);
+        Graphics2D g = g(im);
+        g.setColor(c(pressed ? l.press : l.card));
+        g.fill(new RoundRectangle2D.Double(0, 0, width, height, 26, 26));
+        g.setColor(c(selected ? ACCENT : l.border));
+        float stroke = selected ? 3f : 1f;
+        g.setStroke(new BasicStroke(stroke));
+        g.draw(new RoundRectangle2D.Double(stroke / 2, stroke / 2, width - stroke, height - stroke,
+                26 - stroke, 26 - stroke));
+        g.dispose();
+        return im;
+    }
+
     private static BufferedImage fade(BufferedImage im, int a) {
         for (int y = 0; y < im.getHeight(); y++)
             for (int x = 0; x < im.getWidth(); x++) im.setRGB(x, y, alpha(im.getRGB(x, y), a));
@@ -355,6 +506,17 @@ public final class Art {
             g.setColor(c(ACCENT));
             g.fill(t.rr());
         }
+        g.dispose();
+        return im;
+    }
+
+    /** Ten 34 px steps aligned with the Creta's separate fill sprites, separated by 2 px gaps. */
+    private static BufferedImage compactTrack(Look l) {
+        BufferedImage im = image(364, 15);
+        Graphics2D g = g(im);
+        g.setColor(c(l.track));
+        for (int x = 3; x <= 327; x += 36)
+            g.fill(new RoundRectangle2D.Double(x, 3, 34, 9, 4, 4));
         g.dispose();
         return im;
     }

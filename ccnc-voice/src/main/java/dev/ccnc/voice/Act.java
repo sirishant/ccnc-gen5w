@@ -60,6 +60,8 @@ final class Act {
     /** This turn's language (the sentence was heard in it: Brain.Meaning.lang), and French / Spanish. Main thread. */
     private String lang = VoiceFiles.EN;
     private boolean fr, es;
+    // Only touched on the UI thread. Ignore asynchronous vehicle reads after closing or starting another turn.
+    private int generation;
 
     Act(Context a) { this.a = a; }
 
@@ -67,10 +69,19 @@ final class Act {
     private String t(String en, String fr, String es) { return VoiceText.t(lang, en, fr, es); }
 
     void run(final Brain.Meaning m, final Done done) {
-        Log.i(Brain.TAG, "meaning: " + m);
+        Log.i(Brain.TAG, "meaning: " + m.intent);
         lang = m.lang;
         fr = VoiceFiles.FR.equals(lang);
         es = VoiceFiles.ES.equals(lang);
+        final int turn = ++generation;
+        final EvQuery query = VoiceFiles.EN.equals(lang) ? EvQuery.classify(m.text) : null;
+        if (query != null) {
+            new Thread("ccncEvRead") { @Override public void run() {
+                final Answer answer = query.read();
+                main.post(new Runnable() { @Override public void run() { if (turn == generation) done.answer(answer); } });
+            } }.start();
+            return;
+        }
         String i = m.intent;
         boolean writes = i.startsWith("climate.") || i.startsWith("seat.") || i.equals("wheel.heat") || i.equals("ambient.color") || i.startsWith("nav.")
                 || i.startsWith("ev.");
@@ -113,6 +124,11 @@ final class Act {
         if (i.equals("query.weather")) { weather(m, done); return; }
         if (i.equals("chat.hello")) { done.answer(new Answer(t("Hi! What can I do?", "Bonjour! Que puis-je faire?", "¡Hola! ¿Qué puedo hacer?"))); return; }
         if (i.equals("chat.thanks")) { Answer x = new Answer(t("You're welcome.", "Avec plaisir.", "De nada.")); x.close = true; done.answer(x); return; }
+        if (i.equals("chat.help") && VoiceFiles.integrated(a)) {
+            done.answer(new Answer("What can I do?").card("voicerecognition", "Things to Try",
+                    "Battery level · Find a charger · Next song", ""));
+            return;
+        }
         if (i.equals("chat.help")) {
             done.answer(new Answer(t("Try “heat my seat”, “take me home” or “make the lights blue”.",
                             "Essayez «chauffe mon siège», «ramène-moi à la maison» ou «mets les lumières en bleu».", "Prueba con “calienta mi asiento”, “llévame a casa” o “pon las luces en azul”."))
@@ -139,6 +155,25 @@ final class Act {
     // ---- other ccNC apps ----
 
     private void command(final String pkg, final String intent, Brain.Meaning m, final String icon, final String app, final Done done) {
+        if (!EvQuery.needsPark(intent)) {
+            dispatch(pkg, intent, m, icon, app, done);
+            return;
+        }
+        final int turn = generation;
+        new Thread("ccncVoicePark") { @Override public void run() {
+            final boolean parked = EvQuery.parked();
+            main.post(new Runnable() { @Override public void run() {
+                if (turn != generation) return;
+                if (!parked) {
+                    done.answer(new Answer("Select Park to use that command."));
+                    return;
+                }
+                dispatch(pkg, intent, m, icon, app, done);
+            } });
+        } }.start();
+    }
+
+    private void dispatch(final String pkg, final String intent, Brain.Meaning m, final String icon, final String app, final Done done) {
         // foreground queue: the driver is waiting, so it mustn't sit behind boot or connectivity broadcasts
         Intent c = new Intent(COMMAND).setPackage(pkg).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES | Intent.FLAG_RECEIVER_FOREGROUND)
                 .putExtra("cmd", intent).putExtra("side", m.side).putExtra("level", m.level).putExtra("step", m.step)
@@ -431,7 +466,7 @@ final class Act {
     }
 
     /** The screen is going: no late answers, no timers holding it. */
-    void cancel() { main.removeCallbacksAndMessages(null); }
+    void cancel() { generation++; main.removeCallbacksAndMessages(null); }
 
     private static String unitName(int u) {
         switch (u) { case 0: return "km"; case 1: return "miles"; case 2: return "metres"; case 3: return "yards"; case 4: return "feet"; default: return ""; }

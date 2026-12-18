@@ -99,7 +99,7 @@ fi
 
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
   -bootclasspath "$PLATFORM" -classpath "$PLATFORM" \
-  -d build/classes $(find src/main/java "$COMMON/java" build/gen -name '*.java')
+  -d build/classes $(find src/main/java src/standalone "$COMMON/java" build/gen -name '*.java')
 
 "$BT/d8" --min-api 19 --release --lib "$PLATFORM" --output build $(find build/classes -name '*.class')
 

@@ -58,6 +58,8 @@ final class CarAudio {
     CarAudio(Context c) {
         app = c.getApplicationContext();
         audio = (AudioManager) c.getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
+        // HMG-API uses Android's temporary ducking focus. Never borrow prompt volume or set MICOM parameters.
+        if (VoiceFiles.integrated(app)) return;
         try {
             ttsStream = AudioManager.class.getField("STREAM_TTS").getInt(null);
             Class<?> m = Class.forName("com.hkmc.media.MicomAudioManager");

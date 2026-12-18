@@ -1,0 +1,27 @@
+{
+  "system": [
+    {
+      "model": [
+        "SU2IEV"
+      ],
+      "region": "IND",
+      "firmware": "260902"
+    }
+  ],
+  "authors": [
+    "JacobPantuso",
+    "sirishant"
+  ],
+  "hmgapi": ">=2.0.0-alpha.18",
+  "name": "ccNC Voice Replies",
+  "id": "ccnc-voice-replies",
+  "version": "1.0.0-creta.1",
+  "license": "See bundled voice data notices",
+  "description": "Offline English audio for ccNC Voice. Contains only the reply bank and notices.",
+  "apps": [
+    {
+      "apk": "app/Replies.apk",
+      "package": "dev.ccnc.voice.replies"
+    }
+  ]
+}

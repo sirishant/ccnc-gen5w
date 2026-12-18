@@ -97,7 +97,8 @@ static float to_float(double d) {
     return (float) d;
 }
 EXPORT float strtof(const char *s, char **end) { return to_float(strtod(s, end)); }
-EXPORT long double strtold(const char *s, char **end) { return strtod(s, end); }
+EXPORT long double vc_strtold(const char *, char **) __asm__("strtold");
+EXPORT long double vc_strtold(const char *s, char **end) { return strtod(s, end); }
 EXPORT long double strtold_l(const char *s, char **end, loc_t l) { (void) l; return strtod(s, end); }
 EXPORT long long strtoll_l(const char *s, char **end, int base, loc_t l) { (void) l; return strtoll(s, end, base); }
 EXPORT unsigned long long strtoull_l(const char *s, char **end, int base, loc_t l) { (void) l; return strtoull(s, end, base); }
@@ -120,7 +121,9 @@ static double wtod(const wchar_t *s, wchar_t **end) {
     return v;
 }
 EXPORT float wcstof(const wchar_t *s, wchar_t **end) { return to_float(wtod(s, end)); }
-EXPORT long double wcstold(const wchar_t *s, wchar_t **end) { return wtod(s, end); }
+/* NDK r25 aliases wcstold to wcstod on 32-bit ARM. Export both names. */
+EXPORT long double vc_wcstold(const wchar_t *, wchar_t **) __asm__("wcstold");
+EXPORT long double vc_wcstold(const wchar_t *s, wchar_t **end) { return wtod(s, end); }
 #ifndef __LP64__
 EXPORT double wcstod(const wchar_t *s, wchar_t **end) { return wtod(s, end); }
 EXPORT long wcstol(const wchar_t *s, wchar_t **end, int base) {

@@ -43,6 +43,7 @@ final class Curated {
             {"com.daudio.app.dipo/.ui.DipoActivity", "Apple CarPlay", Icons.Kind.PROJECTION, null},
             {"dev.ccnc.phone/.MainActivity", "Phone", Icons.Kind.PHONE, "phone"},
             {"com.hkmc.bluetooth/com.android.contacts.DialtactsActivity", "Phone (stock)", Icons.Kind.PHONE, "phone"},
+            {"dev.ccnc.voice.preview/dev.ccnc.voice.VoiceActivity", "ccNC Voice", Icons.Kind.MEDIA, "voicerecognition"},
             {"dev.ccnc.voicememo/.MainActivity", "Voice Memo", Icons.Kind.VOICE_MEMO, "voicememo"},
             {"com.daudio.app.voicememo/.MainActivity", "Voice Memo (stock)", Icons.Kind.VOICE_MEMO, "voicememo"},
             {"dev.ccnc.weather/.MainActivity", "Weather", Icons.Kind.WEATHER, "weather"},

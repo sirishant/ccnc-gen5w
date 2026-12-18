@@ -72,9 +72,18 @@ final class Kokoro {
         if (pack ? packs.get(lang) == null : instance == null) {   // looked for each time until found: the package may still be installing
             try {
                 File pkg = VoiceFiles.dir(c, lang, DIR);   // the package's copy first (ccnc.voice ships it; a pack always)
-                String[] files = pkg != null ? pkg.list() : pack ? null : c.getAssets().list(DIR);
+                // The combined model and reply bank exceed HMG-API's 64 MiB package limit.
+                // Open only resources from a matching, signed data APK. Never load its code.
+                Context source = c.getApplicationContext();
+                if (!pack && VoiceFiles.integrated(c)) {
+                    String replies = "dev.ccnc.voice.replies";
+                    if (c.getPackageManager().checkSignatures(c.getPackageName(), replies)
+                            != android.content.pm.PackageManager.SIGNATURE_MATCH) return null;
+                    source = c.createPackageContext(replies, 0);
+                }
+                String[] files = pkg != null ? pkg.list() : pack ? null : source.getAssets().list(DIR);
                 if (files != null && Arrays.asList(files).contains("bank.idx")) {
-                    Kokoro k = new Kokoro(c.getApplicationContext());
+                    Kokoro k = new Kokoro(source);
                     k.files = pkg;
                     if (pack) packs.put(lang, k); else instance = k;
                 }
@@ -234,7 +243,7 @@ final class Kokoro {
     /** One sentence's sound from the bank; null when it isn't there (it's left unsaid). */
     private short[] sentence(String text) {
         long[] at = bank.get(Phonemes.key(text));
-        if (at == null) { Log.i(Brain.TAG, "voice: not ready-made, left unsaid: " + text); return null; }
+        if (at == null) { Log.i(Brain.TAG, "voice: no recorded reply for this phrase"); return null; }
         return decode(at);
     }
 

@@ -26,9 +26,24 @@ public final class KeepWarm extends Service {
 
     private final Handler main = new Handler(Looper.getMainLooper());
 
+    // Leave the model warm briefly between requests, then let Android reclaim our process.
+    private final Runnable release = new Runnable() {
+        @Override public void run() {
+            if (VoiceOverlay.visible()) main.postDelayed(this, 30000L);
+            else stopSelf();
+        }
+    };
+
     @Override public int onStartCommand(Intent i, int flags, int id) {
-        if (i != null && OPEN.equals(i.getAction())) VoiceOverlay.open(this, i);
-        else if (i != null && WARM.equals(i.getAction()) && !warmed) {
+        if (i != null && OPEN.equals(i.getAction())) {
+            VoiceOverlay.open(this, i);
+            if (VoiceFiles.integrated(this)) {
+                main.removeCallbacks(release);
+                main.postDelayed(release, 30000L);
+            }
+        } else if (VoiceFiles.integrated(this)) {
+            if (!VoiceOverlay.visible()) stopSelf(id);
+        } else if (i != null && WARM.equals(i.getAction()) && !warmed) {
             warmed = true;
             main.postDelayed(new Runnable() { @Override public void run() { warm(); } }, AFTER_BOOT_MS);
         }
@@ -54,6 +69,12 @@ public final class KeepWarm extends Service {
         } catch (Throwable t) {
             Log.w(Brain.TAG, "getting ready in the background failed", t);
         }
+    }
+
+    @Override public void onDestroy() {
+        main.removeCallbacksAndMessages(null);
+        VoiceOverlay.dismiss();
+        super.onDestroy();
     }
 
     @Override public IBinder onBind(Intent i) { return null; }

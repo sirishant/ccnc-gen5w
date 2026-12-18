@@ -16,25 +16,31 @@ import android.os.Bundle;
 public final class VoiceActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        boolean fixture = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                && (getIntent().getStringExtra("wav") != null || getIntent().getStringExtra("text") != null);
+        if (!fixture && Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
             return;
         }
         handOff();
     }
 
-    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { handOff(); }
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) handOff();
+        else finish();
+    }
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); handOff(); }
 
     private void handOff() {
         try {
-            Intent i = new Intent(getIntent()).setClass(this, KeepWarm.class).setAction(KeepWarm.OPEN);
-            // Anyone can start this activity, so a typed or recorded request (which acts without listening: windows,
-            // battery conditioning) is only taken in debuggable builds, for testing.
-            if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
-                i.removeExtra("text");
-                i.removeExtra("wav");
+            // HMG-API opens the activity on a hold. Only forward the debug fixture inputs, never arbitrary extras.
+            Intent i = new Intent(this, KeepWarm.class).setAction(KeepWarm.OPEN);
+            if (VoiceFiles.integrated(this) || getIntent().getStringExtra(VoiceOverlay.EXTRA_KEY) != null)
+                i.putExtra(VoiceOverlay.EXTRA_KEY, "hold");
+            if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                if (getIntent().hasExtra("text")) i.putExtra("text", getIntent().getStringExtra("text"));
+                if (getIntent().hasExtra("wav")) i.putExtra("wav", getIntent().getStringExtra("wav"));
             }
             startService(i);
         } catch (Throwable t) { android.util.Log.w(Brain.TAG, "voice", t); }

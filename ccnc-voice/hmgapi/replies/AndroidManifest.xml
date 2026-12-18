@@ -1,0 +1,3 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.ccnc.voice.replies" android:versionCode="1" android:versionName="1.0.0-creta.1">
+  <application android:label="ccNC Voice Replies" android:hasCode="false" android:allowBackup="false"/>
+</manifest>

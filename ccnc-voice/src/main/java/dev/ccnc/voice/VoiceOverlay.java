@@ -39,7 +39,7 @@ final class VoiceOverlay {
 
     /** Opens Voice, or (the wheel button while it's open) closes it; with "text", asks that instead of listening. */
     static void open(Context c, Intent i) {
-        boolean key = i != null && i.getStringExtra(EXTRA_KEY) != null;
+        boolean key = VoiceFiles.integrated(c) || (i != null && i.getStringExtra(EXTRA_KEY) != null);
         long now = SystemClock.uptimeMillis();
         if (shown != null) {
             if (!key) { shown.begin(i); return; }
@@ -48,11 +48,12 @@ final class VoiceOverlay {
             shown.close();
             return;
         }
-        if (key && buttonBlocked(c)) return;
+        Object modes = modeManager(c);
+        if (key && buttonBlocked(c, modes)) return;
         MediaControl.start(c);
         MediaControl.opened();
         openedAt = now;
-        VoiceOverlay o = new VoiceOverlay(c.getApplicationContext());
+        VoiceOverlay o = new VoiceOverlay(c.getApplicationContext(), modes);
         if (o.show()) o.begin(i);
     }
 
@@ -81,7 +82,7 @@ final class VoiceOverlay {
     /** Reversing while Voice is up: the camera must not be covered. */
     private final Runnable camera = new Runnable() { @Override public void run() {
         if (!attached) return;
-        if (rearViewOn(modes)) { Log.i(Brain.TAG, "rear camera on: closing"); close(); return; }
+        if (buttonBlocked(app, modes)) { dismiss(); return; }
         main.postDelayed(this, 400);
     } };
 
@@ -106,7 +107,7 @@ final class VoiceOverlay {
         }
     };
 
-    private VoiceOverlay(Context c) {
+    private VoiceOverlay(Context c, Object modes) {
         app = c;
         Themes.apply(app);
         wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
@@ -126,7 +127,7 @@ final class VoiceOverlay {
         view.setOnTap(new VoiceView.Tap() { @Override public void tapped() {
             if (answered) listen(false); else close();
         } });
-        modes = modeManager(app);
+        this.modes = modes;
     }
 
     private boolean show() {
@@ -178,14 +179,13 @@ final class VoiceOverlay {
 
     private void hear() {
         if (!wantEars || !attached) return;
-        if (Build.VERSION.SDK_INT >= 23 && app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        String wav = (app.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && intent != null
+                ? intent.getStringExtra("wav") : null;
+        if (wav == null && Build.VERSION.SDK_INT >= 23 && app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             wantEars = false;
             show(new Act.Answer(VoiceText.t(lang, "Voice needs the microphone.", "Voice a besoin du micro.", "Voice necesita el micrófono.")));
             return;
         }
-        // debug builds: --es wav /path/to/16khz-mono.wav hears a recording instead of the microphone (for the emulator)
-        String wav = (app.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && intent != null
-                ? intent.getStringExtra("wav") : null;
         hearing.start(ears, wav == null ? null : new java.io.File(wav));
     }
 
@@ -207,7 +207,7 @@ final class VoiceOverlay {
         boolean misheard = brain.routeLikeHere(said) && (Brain.CHANGES_CAR.matcher(m.intent).find() || "other".equals(m.intent)
                 || m.confidence < Brain.SURE);
         // a follow-up that isn't a request (the people in the car talking to each other): just close
-        if (followUp && !misheard && ("other".equals(m.intent) || m.confidence < Brain.SURE)) {
+        if (followUp && !misheard && EvQuery.classify(said) == null && ("other".equals(m.intent) || m.confidence < Brain.SURE)) {
             Log.i(Brain.TAG, "follow-up isn't a request (" + m.intent + " " + m.confidence + "): closing");
             close();
             return;
@@ -216,7 +216,7 @@ final class VoiceOverlay {
             // place names aren't in the recogniser's phrase list: hear the sentence again with every word it knows
             hearing.hearAgain(audio, new Hearing.Again() { @Override public void heard(String text) {
                 if (t != turn || !attached) return;
-                Log.i(Brain.TAG, "heard again: " + text);
+                if (!VoiceFiles.integrated(app)) Log.i(Brain.TAG, "heard again: " + text);
                 Brain.Meaning again = text == null || text.isEmpty() ? null : brain.understand(app, text);
                 if (again != null && "nav.place".equals(again.intent)) { view.heard(shown(text)); act(t, again); }
                 else act(t, brain.understand(app, said));
@@ -230,6 +230,7 @@ final class VoiceOverlay {
     private String shown(String words) { return brain != null ? brain.display(words) : words; }
 
     private void act(final int t, Brain.Meaning m) {
+        if (buttonBlocked(app, modes)) { dismiss(); return; }
         act.run(m, new Act.Done() { @Override public void answer(Act.Answer a) {
             if (t != turn || !attached) return;
             show(a);
@@ -242,7 +243,7 @@ final class VoiceOverlay {
         wantEars = false;
         hearing.stop();
         after = a.after;
-        Log.i(Brain.TAG, "reply: " + a.reply + (a.hasCard() ? " | card: " + a.title + " / " + a.sub + " / " + a.big : ""));
+        if (!VoiceFiles.integrated(app)) Log.i(Brain.TAG, "reply: " + a.reply + (a.hasCard() ? " | card: " + a.title + " / " + a.sub + " / " + a.big : ""));
         if (a.close && (a.reply == null || a.reply.isEmpty())) { close(); return; }
         view.answer(a);
         view.speaking(true);
@@ -250,12 +251,27 @@ final class VoiceOverlay {
         speaker.say(a.spoken(), new Speaker.Done() { @Override public void spoken() {
             if (t != turn) return;
             view.speaking(false);
+            // A debug fixture is a single utterance. Never replay it as a follow-up or switch to live audio.
+            if ((app.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                    && intent != null && (intent.hasExtra("wav") || intent.hasExtra(EXTRA_TEXT))) {
+                main.postDelayed(close, 4000);
+                return;
+            }
             if (a.close || !attached) { main.postDelayed(close, 600); return; }
             listen(true);   // a follow-up: "and the passenger's too", "what about tomorrow"
         } });
     }
 
     /** Gone at once: listening and the reply stop, the car's media comes back, the app underneath is just there. */
+    static boolean visible() { return shown != null; }
+
+    static void dismiss() {
+        if (shown != null) {
+            shown.after = null;
+            shown.close();
+        }
+    }
+
     void close() {
         if (!attached) return;
         attached = false;
@@ -265,7 +281,13 @@ final class VoiceOverlay {
         try { wm.removeView(view); } catch (Throwable t) { Log.w(Brain.TAG, "voice window", t); }
         shutdown();
         Log.i(Brain.TAG, "closed");
-        if (after != null) { main.postDelayed(after, AFTER_MS); after = null; }
+        if (after != null) {
+            final Runnable action = after;
+            after = null;
+            main.postDelayed(new Runnable() { @Override public void run() {
+                if (shown == null && !buttonBlocked(app, modes)) action.run();
+            } }, AFTER_MS);
+        }
     }
 
     private void shutdown() {
@@ -279,7 +301,7 @@ final class VoiceOverlay {
      * The steering wheel voice button (ccNC Home's VoiceKey, extra "ccnc.key") does nothing during a call or with the
      * rear camera on, as the car's own key dispatcher does with it. Opening with "text" isn't affected.
      */
-    private static boolean buttonBlocked(Context c) {
+    private static boolean buttonBlocked(Context c, Object modes) {
         try {
             int m = ((android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE)).getMode();
             if (m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION
@@ -287,8 +309,23 @@ final class VoiceOverlay {
                 Log.i(Brain.TAG, "voice button ignored: call");
                 return true;
             }
-        } catch (Throwable t) { Log.w(Brain.TAG, "audio mode", t); }
-        if (rearViewOn(modeManager(c))) { Log.i(Brain.TAG, "voice button ignored: rear camera"); return true; }
+            if (modes != null) {
+                if (Boolean.TRUE.equals(modes.getClass().getMethod("isRearViewOn").invoke(modes))) {
+                    Log.i(Brain.TAG, "voice blocked: rear camera");
+                    return true;
+                }
+                if (VoiceFiles.integrated(c) && Boolean.TRUE.equals(modes.getClass().getMethod("isCallingStatus").invoke(modes))) {
+                    Log.i(Brain.TAG, "voice blocked: call");
+                    return true;
+                }
+            } else if (VoiceFiles.integrated(c) && (c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+                Log.w(Brain.TAG, "voice blocked: car mode unavailable");
+                return true;
+            }
+        } catch (Throwable t) {
+            Log.w(Brain.TAG, "cannot read car mode", t);
+            return VoiceFiles.integrated(c);
+        }
         return false;
     }
 
@@ -297,11 +334,5 @@ final class VoiceOverlay {
         try { return Class.forName("com.hkmc.mode.ModeManager").getConstructor(Context.class).newInstance(c); }
         catch (ClassNotFoundException e) { return null; }   // not a head unit
         catch (Throwable t) { Log.w(Brain.TAG, "mode manager", t); return null; }
-    }
-
-    private static boolean rearViewOn(Object modes) {
-        if (modes == null) return false;
-        try { return Boolean.TRUE.equals(modes.getClass().getMethod("isRearViewOn").invoke(modes)); }
-        catch (Throwable t) { return false; }
     }
 }

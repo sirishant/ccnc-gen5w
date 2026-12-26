@@ -19,9 +19,18 @@ for z in $CAR_MODS; do
 done
 fail=0
 set +u
+HMGAPI_SDK=${CAR_SDK:-$HMGAPI_SDK}
 . "$HMGAPI_SDK/test/lib.sh"
 R=$T/unit
 plan_unit "$CAR_MAP" "$PRODUCT" "$P" $dirs || exit 1
+# Projection and EQ depend on files missing from the SDK's empty system fixture.
+if [ -n "${STOCK:-}" ]; then
+    mkdir -p "$R/system/onebin/$PLAN_ONEBIN" "$R/system/etc" "$R/system/lib"
+    for file in "onebin/$PLAN_ONEBIN/featurexml.cfg" etc/audio_effects.conf lib/libautoreceiver_infobank.so; do
+        if [ -f "$STOCK/$file" ]; then cp "$STOCK/$file" "$R/system/$file"; fi
+    done
+    plan_eng plan
+fi
 check "$PRODUCT, all mods: no problems in the plan" "" "$(plan_problems)"
 check "$PRODUCT, all mods: HMG-API uses the car's map" "" "$(printf '%s\n' "$out" | grep '^hooks are off' || true)"
 for id in ccnc-creta $ids; do

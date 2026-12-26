@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.ccnc.voice.preview" android:versionCode="4" android:versionName="0.2.0-creta.1">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.GET_TASKS" />
+    <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
+    <permission android:name="dev.ccnc.permission.PHONE_DATA" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.VOICE" />
+    <uses-permission android:name="dev.ccnc.permission.PHONE_DATA" />
+    <queries><package android:name="dev.ccnc.voice.replies"/></queries>
+    <application android:name="dev.ccnc.common.CcncApp" android:label="ccNC Voice" android:icon="@drawable/ic_launcher"
+        android:theme="@style/CcncVoice" android:hardwareAccelerated="true" android:allowBackup="false">
+        <activity android:name="dev.ccnc.voice.VoiceActivity" android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:noHistory="true"
+            android:excludeFromRecents="true" android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <service android:name="dev.ccnc.voice.KeepWarm" android:exported="false"/>
+    </application>
+</manifest>

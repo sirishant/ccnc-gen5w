@@ -15,10 +15,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Creta 260902. Keep all vehicle IPC off the UI thread. Only readback changes a selected value. */
+/** Creta 260902. Keep all vehicle IPC off the UI thread. Charge limits display the pending selection until readback. */
 final class CretaEv {
     private static final String TAG = "ccncSetup";
     private static final String AC = "charge.target_ac", DC = "charge.target_dc", MODE = "hv.conditioning";
+    private static final String ACTIVE = "hv.conditioning_active", READY = "hv.ready";
+    private static final String TEMP = "hv.battery_temp_min", STATE = "conditioning.state";
     private static final String EV = VehicleSectionUsm.EV_PKG;
     private static final String[] LIMITS = {"50%", "60%", "70%", "80%", "90%", "100%"};
     private static final AtomicBoolean writing = new AtomicBoolean();
@@ -28,6 +30,66 @@ final class CretaEv {
     private Map<String,String> values = java.util.Collections.emptyMap();
     private boolean loading;
     private long lastRead = -10000;
+
+    /** Quick Control polling is read-only. Missing readings never mean the pack is idle. */
+    static void status(android.os.Bundle out, boolean check, boolean temp) throws Exception {
+        HmgApi h = HmgApi.connect();
+        Map<String,String> live = temp ? h.vehicle(MODE, ACTIVE, STATE, TEMP) : h.vehicle(MODE, ACTIVE, STATE);
+        String mode = live.get(MODE), active = live.get(ACTIVE), state = live.get(STATE);
+        if (check && ("1".equals(mode) || "2".equals(mode))) out.putBoolean("offered", true);
+        if ("stopping".equals(state)) out.putInt("state", 3);
+        else if ("1".equals(active)) out.putInt("state", 2);
+        else if ("waiting".equals(state) || "requested".equals(state) || "active".equals(state)) out.putInt("state", 1);
+        else if ("0".equals(active) && ("off".equals(state) || "ended".equals(state) || "timed_out".equals(state)))
+            out.putInt("state", 0);
+        String c = live.get(TEMP);
+        if (temp && c != null && c.matches("-?[0-9]{1,2}")) out.putInt("celsius", Integer.parseInt(c));
+    }
+
+    static String voice(String[] why, String cmd) {
+        boolean start = "ev.condition_on".equals(cmd);
+        if (!start && !"ev.condition_off".equals(cmd)) return refusal(why, "unsupported");
+        if (!writing.compareAndSet(false, true)) return refusal(why, "busy");
+        try {
+            HmgApi h = HmgApi.connect();
+            if (start) {
+                Map<String, String> live = h.vehicle(MODE, READY, ACTIVE, STATE);
+                if ("stopping".equals(live.get(STATE))) return refusal(why, "busy");
+                if ("1".equals(live.get(MODE))) return refusal(why, "mode_off");
+                if ("0".equals(live.get(READY))) return refusal(why, "not_ready");
+                if ("1".equals(live.get(ACTIVE))) return refusal(why, "running");
+                if (!"2".equals(live.get(MODE)) || !"1".equals(live.get(READY)) || !"0".equals(live.get(ACTIVE)))
+                    return refusal(why, "no_reading");
+            }
+            if (!start) {
+                String owner = h.command("conditioning", "status");
+                if (!owner.startsWith("ok ")) return refusal(why, reason(owner));
+                if (!owner.endsWith(" (ccnc-creta)")) return refusal(why, "other_owner");
+            }
+            String result = h.command("conditioning", start ? "start" : "stop");
+            if (!(start ? "ok conditioning started" : "ok conditioning stopped").equals(result))
+                return refusal(why, reason(result));
+            return start ? "Battery conditioning requested." : "Cancellation requested.";
+        } catch (Exception e) {
+            return refusal(why, reason(String.valueOf(e.getMessage())));
+        } finally { writing.set(false); }
+    }
+
+    private static String refusal(String[] why, String code) {
+        if (why != null) why[0] = code;
+        return null;
+    }
+
+    private static String reason(String text) {
+        if (text.contains("allow conditioning")) return "approval_needed";
+        if (text.contains("the pack is warm")) return "warm";
+        if (text.contains("isn't READY")) return "not_ready";
+        if (text.contains("Conditioning is off")) return "mode_off";
+        if (text.startsWith("ok already conditioning (") && !text.endsWith(" (ccnc-creta)")) return "other_owner";
+        if (text.contains("already conditioning")) return "running";
+        if (text.equals("ok not conditioning")) return "not_running";
+        return "no_reading";
+    }
 
     static boolean build(Category c) {
         CretaEv panel = new CretaEv(c.context());
@@ -56,7 +118,7 @@ final class CretaEv {
         loading = true;
         new Thread(() -> {
             Map<String,String> snapshot = java.util.Collections.emptyMap();
-            try { snapshot = api.vehicle(AC, DC, MODE); }
+            try { snapshot = api.vehicle(AC, DC, MODE, ACTIVE, READY, TEMP, STATE); }
             catch (Exception e) { Log.w(TAG, "EV readings unavailable", e); }
             final Map<String,String> result = snapshot;
             h.activity().runOnUiThread(() -> {
@@ -77,7 +139,43 @@ final class CretaEv {
         return false;
     }
 
+    private boolean checkingLight, lightAvailable;
+
+    // Shared colour tables include absent equipment. Require a live RGB status
+    // before offering a new opt-in. Always allow an owner to turn it back off.
+    private void light(final Page p) {
+        final Context c = p.context().getApplicationContext();
+        if (lightAvailable || dev.ccnc.common.ChargeLight.on(c)) {
+            EvSection.chargeLight(p);
+            return;
+        }
+        if (checkingLight || dev.ccnc.common.ChargeLight.green() == null) return;
+        final String cls = "com.hkmc.micom.VehicleInfoManager";
+        Object mgr = dev.ccnc.settings.api.Car.manager(c, cls);
+        if (mgr == null) return;
+        try {
+            mgr.getClass().getMethod("setSMLConfiguration", int.class, int.class);
+            mgr.getClass().getMethod("setSMLRGB", byte[].class, byte[].class, byte[].class);
+            final java.lang.reflect.Method read = mgr.getClass().getMethod("requestSMLStatus");
+            final android.content.BroadcastReceiver reply = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context context, Intent i) {
+                    byte[] b = i.getByteArrayExtra("com.mobis.intent.extra.SML_STATUS");
+                    if (b == null || b.length < 7 || b[6] < 2 || b[6] > 11 || lightAvailable) return;
+                    lightAvailable = true;
+                    refresh(p.host());
+                }
+            };
+            c.registerReceiver(reply, new android.content.IntentFilter("com.mobis.intent.action.SML_STATUS_CHANGED"));
+            checkingLight = true;
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                try { c.unregisterReceiver(reply); } catch (IllegalArgumentException ignored) {}
+            }, 1800);
+            new Thread(() -> { try { read.invoke(mgr); } catch (Exception ignored) {} }, "ccncLightRead").start();
+        } catch (Exception ignored) { /* no usable lighting interface */ }
+    }
+
     private void charging(Page p) {
+        light(p);
         read(p.host());
         p.heading("Max. % Charge");
         limit(p, "AC", AC);
@@ -101,16 +199,71 @@ final class CretaEv {
         stock(p);
     }
 
+    // Mirror EV3 and upstream ccNC. Keep separate AC/DC requests, discard stale replies.
+    private final int[] limitSerial = new int[2], pendingLimit = {-1, -1};
+
+    private void writeLimit(Host h, String key, int desired) {
+        int slot = AC.equals(key) ? 0 : 1;
+        int seq = ++limitSerial[slot];
+        pendingLimit[slot] = desired;
+        refresh(h);
+        android.os.AsyncTask.SERIAL_EXECUTOR.execute(() -> {
+            try {
+                String reply = api.command("charge_target", slot == 0 ? "ac" : "dc", String.valueOf(desired));
+                if (!reply.startsWith("ok")) throw new java.io.IOException(reply);
+                Log.i(TAG, "Charge limit requested " + key + " " + desired);
+                android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+                main.postDelayed(() -> verifyLimit(h, key, slot, seq, desired, false), 2500);
+                main.postDelayed(() -> verifyLimit(h, key, slot, seq, desired, true), 7000);
+            } catch (Exception failure) {
+                Log.w(TAG, "Charge limit rejected " + key, failure);
+                h.activity().runOnUiThread(() -> {
+                    if (limitSerial[slot] != seq) return;
+                    pendingLimit[slot] = -1;
+                    String detail = String.valueOf(failure.getMessage());
+                    Notice.warn(h.activity(), detail.contains("waiting for the owner")
+                            ? "Allow the request in HMG-API, then select it again."
+                            : detail.startsWith("refused: ") ? detail.substring(9).split("; add ")[0]
+                            : "Couldn't change the charge limit.");
+                    refresh(h);
+                });
+            }
+        });
+    }
+
+    private void verifyLimit(Host h, String key, int slot, int seq, int desired, boolean last) {
+        if (limitSerial[slot] != seq || pendingLimit[slot] < 0) return;
+        android.os.AsyncTask.SERIAL_EXECUTOR.execute(() -> {
+            int percent = -1;
+            try { percent = EvPolicy.percent(api.vehicle(key).get(key)); }
+            catch (Exception unavailable) { Log.w(TAG, "Charge limit readback " + key, unavailable); }
+            final int actual = percent;
+            h.activity().runOnUiThread(() -> {
+                if (limitSerial[slot] != seq || pendingLimit[slot] < 0) return;
+                if (actual != desired && !last) return;
+                pendingLimit[slot] = -1;
+                values = new java.util.HashMap<>(values);
+                if (actual >= 0) values.put(key, String.valueOf(actual));
+                else values.remove(key);
+                Log.i(TAG, "Charge limit readback " + key + " " + actual + " requested " + desired);
+                if (actual != desired) Notice.warn(h.activity(), actual < 0 ?
+                        "Couldn’t confirm the new charge limit." : "The car didn’t accept the new charge limit.");
+                refresh(h);
+            });
+        });
+    }
+
     private void limit(Page p, String label, String key) {
         if (EvPolicy.percent(values.get(key)) < 0) {
             p.info(label, loading ? "Reading…" : "Unavailable");
             return;
         }
         p.choice(label, LIMITS, () -> {
-            int percent = EvPolicy.percent(values.get(key));
+            int requested = pendingLimit[AC.equals(key) ? 0 : 1];
+            int percent = requested >= 0 ? requested : EvPolicy.percent(values.get(key));
             return percent < 0 ? -1 : (percent - 50) / 10;
         }, i -> {
-            if (i >= 0 && i < LIMITS.length) change(p.host(), key, 0, 50 + 10 * i);
+            if (i >= 0 && i < LIMITS.length) writeLimit(p.host(), key, 50 + 10 * i);
         });
     }
 
@@ -123,11 +276,32 @@ final class CretaEv {
         if (mode() < 0) p.info("Battery Conditioning Mode", loading ? "Reading…" : "Unavailable");
         else p.choice("Battery Conditioning Mode", new String[]{"Off", "On"}, this::mode,
                 i -> { if (i == 0 || i == 1) change(p.host(), MODE, 0, i + 1); });
-        p.note("This changes the battery conditioning preference. It does not start conditioning.");
+        String temp = values.get(TEMP);
+        if (temp != null && temp.matches("-?[0-9]{1,2}")) p.info("Minimum cell temperature", temp + " °C");
+        String state = values.get(STATE);
+        boolean running = "1".equals(values.get(ACTIVE));
+        boolean idle = "off".equals(state) || "ended".equals(state) || "timed_out".equals(state);
+        boolean pending = "waiting".equals(state) || "requested".equals(state);
+        String label = running ? "Active" : pending ? "Awaiting confirmation"
+                : "timed_out".equals(state) ? "Start unconfirmed"
+                : "stopping".equals(state) ? "Stopping"
+                : "0".equals(values.get(ACTIVE)) ? "Inactive" : "Unavailable";
+        android.view.View status = p.info("Battery conditioning", label).view;
+        if (pending || "active".equals(state)) {
+            p.button(pending ? "Cancel request" : "Deactivate", h -> change(h, STATE, 0, 0));
+        } else if (idle && !running && mode() == 1 && "0".equals(values.get(ACTIVE))) {
+            if ("1".equals(values.get(READY))) p.button("Activate", h -> change(h, STATE, 0, 1));
+            else p.note("The vehicle must be READY to start battery conditioning.");
+        }
+        // Recheck an active request only while this page is visible. Never run a second route service.
+        if (pending || running || "active".equals(state) || "stopping".equals(state)) {
+            status.postDelayed(() -> { if (status.isShown()) read(p.host()); }, 5000);
+        }
         stock(p);
     }
 
     private void other(Page p) {
+        if (EvUtility.has(p.context())) EvUtility.row(p, "Utility Mode");
         table.attach(p.host());
         for (Node n : nodes) {
             if (n.key != 30006 && n.key != 10010 && n.key != 10009 && n.key != 30029) continue;
@@ -145,7 +319,7 @@ final class CretaEv {
     }
 
     private void change(Host h, String reading, int key, int desired) {
-        if (!writing.compareAndSet(false, true)) {
+        if (loading || !writing.compareAndSet(false, true)) {
             Notice.warn(h.activity(), "Wait for the previous setting to be confirmed.");
             return;
         }
@@ -153,10 +327,29 @@ final class CretaEv {
         new Thread(() -> {
             String message = null;
             try {
-                if (!"1".equals(api.vehicle("gear.park").get("gear.park"))) {
+                // The conditioning mode switch and stock menu choices still require Park.
+                if (!STATE.equals(reading) && !"1".equals(api.vehicle("gear.park").get("gear.park"))) {
                     message = "Select P before changing EV settings.";
                 } else if (h.activity().isFinishing() || h.activity().isDestroyed()) {
                     return;
+                } else if (STATE.equals(reading)) {
+                    // HMG-API owns the route request, timeout, approval and warm-pack refusal.
+                    // Never issue a global stop for another mod's route.
+                    if (desired == 0) {
+                        String owner = api.command("conditioning", "status");
+                        if (!owner.endsWith(" (ccnc-creta)")) {
+                            message = "Only a request started here can be cancelled.";
+                            return;
+                        }
+                    } else {
+                        Map<String,String> live = api.vehicle(MODE, READY, ACTIVE);
+                        if (!"2".equals(live.get(MODE)) || !"1".equals(live.get(READY)) || !"0".equals(live.get(ACTIVE))) {
+                            message = "Check READY and Battery Conditioning Mode in the vehicle.";
+                            return;
+                        }
+                    }
+                    String result = api.command("conditioning", desired == 0 ? "stop" : "start");
+                    if (!result.startsWith("ok")) throw new java.io.IOException(result);
                 } else if (reading == null) {
                     if (!EvPolicy.choice(key, desired) || !EvPolicy.choice(key, table.known(key))) return;
                     if (desired == table.known(key)) return;
@@ -168,15 +361,13 @@ final class CretaEv {
                     }
                     if (table.known(key) != desired) message = "Change not confirmed. Check the vehicle’s EV screen.";
                 } else {
-                    String answer = MODE.equals(reading)
-                            ? api.command("conditioning_setting", desired == 2 ? "on" : "off")
-                            : api.command("charge_target", AC.equals(reading) ? "ac" : "dc", String.valueOf(desired));
+                    String answer = api.command("conditioning_setting", desired == 2 ? "on" : "off");
                     if (!answer.startsWith("ok")) throw new java.io.IOException(answer);
                     message = "Change not confirmed. Check the vehicle’s EV screen.";
                     for (int i = 0; i < 9; ++i) {
                         Thread.sleep(550);
                         String raw = api.vehicle(reading).get(reading);
-                        if (MODE.equals(reading) ? String.valueOf(desired).equals(raw) : EvPolicy.percent(raw) == desired) {
+                        if (String.valueOf(desired).equals(raw)) {
                             message = null;
                             break;
                         }
@@ -186,14 +377,22 @@ final class CretaEv {
                 Log.w(TAG, "EV setting request", e);
                 String detail = String.valueOf(e.getMessage());
                 message = detail.contains("waiting for the owner") ? "Allow the request in HMG-API, then select it again."
-                        : detail.startsWith("refused: ") ? detail.substring(9) : "EV setting unavailable. Check HMG-API.";
+                        : detail.startsWith("refused: ") ? detail.substring(9).split("; add ")[0] : "EV setting unavailable. Check HMG-API.";
             } finally {
                 final String error = message;
                 h.activity().runOnUiThread(() -> {
                     writing.set(false);
                     lastRead = -10000;
                     if (error != null) Notice.warn(app, error);
-                    if (!h.activity().isFinishing() && !h.activity().isDestroyed()) read(h);
+                    if (!h.activity().isFinishing() && !h.activity().isDestroyed()) {
+                        if (STATE.equals(reading) && error == null) {
+                            // The indicator and state are cached for up to two seconds.
+                            h.activity().getWindow().getDecorView().postDelayed(() -> {
+                                if (!h.activity().isFinishing() && !h.activity().isDestroyed()) read(h);
+                            }, 3000);
+                        }
+                        read(h);
+                    }
                 });
             }
         }, "ccncEvWrite").start();

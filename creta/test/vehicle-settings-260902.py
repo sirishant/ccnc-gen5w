@@ -12,11 +12,15 @@ provider = (stock/'provider/l.smali').read_text()
 activity = (stock/'VehicleSetting.smali').read_text()
 usm = (src/'VehicleSectionUsm.java').read_text()
 view = (src/'VehicleSection.java').read_text()
+# The upstream CVEV table and 260902 share these checks, including the climate factory.
+assert 'if (dev.ccnc.common.Creta.is()) return KIA_V016;' in usm
+table = re.search(r'KIA_V016 = new CheckNames\(([^)]+)\)', usm)[1]
+assert re.findall(r'"([^"]+)"', table)[1:] == [
+    'Pb','PB','qe','tn','B','vh','Pn','tl','Ch','Qe','Qf','to']
 for cls, method in [('Utils', i) for i in ('Pb','PB','Pn','tl','Qe','Qf','to')] + [
         ('DoorTrunkUtils','Ch'),('HeadUpUtils','qe'),('ClusterUtils','tn'),('o','vh')]:
     assert f'util/{cls};->{method}()Z' in ui, method
-    assert re.search(r'name\("[^"]+", "' + method + r'"\)', usm), method
-assert 'util/o;->B(Landroid/content/Context;)' in ui and 'name("A", "B")' in usm
+assert 'util/o;->B(Landroid/content/Context;)' in ui
 for extra in ['SSEARCH_STATUS', 'SSEARCH_TAB']:
     assert extra in activity and extra in view
 assert '->lid:Ljava/lang/String;' in activity and 'putExtra("SSEARCH_TAB", menu.name)' in view

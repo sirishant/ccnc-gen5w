@@ -1,0 +1,61 @@
+{
+  "id": "voice-preview",
+  "name": "ccNC Voice",
+  "version": "0.2.0-creta.1",
+  "hmgapi": ">=2.0.0-alpha.18",
+  "authors": [
+    "JacobPantuso",
+    "sirishant"
+  ],
+  "license": "MIT and Apache-2.0",
+  "description": "Offline English assistant for ccNC. Launch to listen. Vehicle adjustments require Park. Install ccNC Voice Replies for spoken responses. Replaces Voice Preview in place.",
+  "system": [
+    {
+      "model": [
+        "SU2IEV"
+      ],
+      "region": "IND",
+      "firmware": "260902"
+    }
+  ],
+  "vehicle": {
+    "read": [
+      "gear.park",
+      "hv.soc",
+      "range",
+      "hv.battery_temp_min"
+    ]
+  },
+  "apps": [
+    {
+      "apk": "app/Preview.apk",
+      "package": "dev.ccnc.voice.preview"
+    }
+  ],
+  "provides": {
+    "launcher": [
+      {
+        "package": "dev.ccnc.voice.preview",
+        "class": "dev.ccnc.voice.VoiceActivity",
+        "title": "ccNC Voice"
+      }
+    ]
+  },
+  "input": [
+    {
+      "key": "ptt",
+      "press": "short",
+      "send": "ptt hold",
+      "when": "settings.voice_buttons=true"
+    },
+    {
+      "key": "ptt",
+      "press": "hold",
+      "open": "dev.ccnc.voice.preview/dev.ccnc.voice.VoiceActivity",
+      "when": "settings.voice_buttons=true"
+    }
+  ],
+  "requires": [
+    "ccnc-creta >=2.1.1-creta.3"
+  ]
+}

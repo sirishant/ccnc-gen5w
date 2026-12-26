@@ -13,7 +13,7 @@ KS_PASS="${KEYSTORE_PASS:-android}"
 KS_ALIAS="${KEYSTORE_ALIAS:-androiddebugkey}"
 COMMON="$(cd ../ccnc-common && pwd)"
 
-rm -rf build && mkdir -p build/res build/gen build/classes build/assets/fonts
+rm -rf build && mkdir -p build/res build/gen build/classes build/stubs build/assets/fonts
 cp -R "$COMMON/fonts/." build/assets/fonts/
 cp -R "$COMMON/assets/." build/assets/
 cp -R "$COMMON/assets-da/." build/assets/
@@ -26,11 +26,20 @@ cp -R "$COMMON/assets-da/." build/assets/
   --min-sdk-version 19 --target-sdk-version "${TARGET_SDK:-19}" ${DEBUGGABLE:+--debug-mode} \
   --java build/gen build/res/*.flat
 
-javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
-  -bootclasspath "$PLATFORM" -classpath "$PLATFORM" \
-  -d build/classes $(find src/main/java "$COMMON/java" build/gen -name '*.java')
+# Compile-only stubs of car framework classes (automotive.jar is on the car's boot class path): never dexed.
+[ -d src/stubs ] && javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 -bootclasspath "$PLATFORM" -d build/stubs $(find src/stubs -name '*.java')
+# Keep the standalone build independent of the HMG-API SDK.
+bridge=src/standalone
+if [ -n "${HMGAPI_SDK:-}" ]; then
+  bridge=src/hmgapi
+  client=$(realpath "$HMGAPI_SDK/lib/hmgapi-client.jar")
+  (cd build/classes && jar xf "$client" hmgapi/client)
+fi
+javac --release 8 -Xlint:-options -encoding UTF-8 \
+  -classpath "$PLATFORM:build/classes:build/stubs" \
+  -d build/classes $(find src/main/java "$bridge" "$COMMON/java" build/gen -name '*.java')
 
-"$BT/d8" --min-api 19 --release --lib "$PLATFORM" --output build $(find build/classes -name '*.class')
+"$BT/d8" --min-api 19 --release --lib "$PLATFORM" --classpath build/stubs --output build $(find build/classes -name '*.class')
 
 (cd build && zip -q -j unsigned.apk classes.dex)
 "$BT/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk

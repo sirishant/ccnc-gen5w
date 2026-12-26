@@ -3,8 +3,8 @@
 # with our HMG-API 2.0 mod SDK, the mod signed with our author key, then the host tests and the plan tests on the
 # Creta Electric's map with the car's real product id (alone, and with the mods on the car).
 #   creta/build.sh    ->  dist/ccnc-creta-<V>.zip (+ .sha256, .plan.txt)
-#   V=2.1.0-creta.7 by default
-#   BASE=2.1.0.0, the upstream release the apps are (for their versionCode)
+#   V=2.1.1-creta.6 by default
+#   BASE=2.1.1.4, the upstream release the apps are (for their versionCode)
 # PRIVATE package: ccNC's fonts, artwork and start-up video are not MIT (creta/private-assets.sh puts them in
 # git-ignored folders). Never publish the zip or the build folders.
 # Environment: HMGAPI_SDK (the unpacked mod SDK of the HMG-API the car runs),
@@ -14,8 +14,8 @@
 # Keys stay where they are: nothing of them is copied into the repo or the package.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-V=${V:-2.1.0-creta.7}
-BASE=${BASE:-2.1.0.0}
+V=${V:-2.1.1-creta.6}
+BASE=${BASE:-2.1.1.4}
 export HMGAPI_SDK=${HMGAPI_SDK:?Set HMGAPI_SDK as described in creta/README.md}
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 MOD_KEY=${MOD_KEY:?Set MOD_KEY as described in creta/README.md}
@@ -26,6 +26,8 @@ SIGN_ALIAS=${SIGN_ALIAS:-hmgapi}
 PRODUCT=${PRODUCT:-SU2IEV.IND.0000.V103.001.260902}
 CAR_MAP=${CAR_MAP:-hyundai/su2iev/ind/260902}
 STOCK=${STOCK:?Set STOCK as described in creta/README.md}
+[ -s "$STOCK/framework/framework.odex" ] && [ -f "$STOCK/framework/framework.odex" ] \
+    || { echo "STOCK must point to a stock system tree containing framework/framework.odex"; exit 1; }
 : "${CAR_MODS:?Set CAR_MODS to the local test package paths}"
 case $V in [0-9]*.[0-9]*.[0-9]*-creta.[0-9]*) ;; *) echo "V must look like 2.0.8-creta.1, got '$V'"; exit 1;; esac
 case $BASE in [0-9]*.[0-9]*.[0-9]*.[0-9]*) ;; *) echo "BASE must look like 2.0.8.2, got '$BASE'"; exit 1;; esac
@@ -34,13 +36,19 @@ case $BASE in "${V%-creta.*}".*) ;; *) echo "BASE $BASE isn't a release of $V"; 
 [ -f "$MOD_KEY" ] && [ -f "$MOD_KEY.pub" ] || { echo "no mod key $MOD_KEY (and .pub)"; exit 1; }
 [ -f "$SIGN_KS" ] && [ -f "$SIGN_PASS_FILE" ] || { echo "no APK key $SIGN_KS"; exit 1; }
 [ -f "$ROOT/ccnc-common/fonts/hyundai/sans_regular.ttf" ] || { echo "no private assets: run creta/private-assets.sh first"; exit 1; }
+# A local lab SDK can share the release version. The app scripts embed every client class.
+if unzip -Z1 "$HMGAPI_SDK/lib/hmgapi-client.jar" | grep -E '^hmgapi/client/(ResourcePack|ControlArtwork)'; then
+    echo "Camera lab SDK detected. Build the Creta package using the release client."
+    exit 1
+fi
 VIDEO=$ROOT/ccnc-welcome/video/welcome_hyundai_avnt.mp4
 [ -s "$VIDEO" ] || { echo "no $VIDEO: run creta/private-assets.sh first"; exit 1; }
 BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 ID=ccnc-creta
 # file:package, Home last
-APPS="settings:dev.ccnc.settings climate:dev.ccnc.climate media:dev.ccnc.media weather:dev.ccnc.weather phone:dev.ccnc.phone radio:dev.ccnc.radio voicememo:dev.ccnc.voicememo profile:dev.ccnc.profile ev:dev.ccnc.ev phev:dev.ccnc.phev navi:dev.ccnc.navi storage:dev.ccnc.storage home:dev.ccnc.home"
+# Use upstream Automation actions and the HMG factory camera check.
+APPS="settings:dev.ccnc.settings climate:dev.ccnc.climate media:dev.ccnc.media weather:dev.ccnc.weather phone:dev.ccnc.phone radio:dev.ccnc.radio voicememo:dev.ccnc.voicememo profile:dev.ccnc.profile ev:dev.ccnc.ev phev:dev.ccnc.phev navi:dev.ccnc.navi storage:dev.ccnc.storage automation:dev.ccnc.automation charge:dev.ccnc.charge dog:dev.ccnc.dog home:dev.ccnc.home"
 
 echo "== host tests"
 sh "$ROOT/creta/test/hooks-test.sh" > "$W/host.txt" 2>&1 || { cat "$W/host.txt"; exit 1; }
@@ -58,7 +66,11 @@ for t in "$BT"/*; do ln -s "$t" "$SDKV/build-tools/$(basename "$BT")/"; done
 rm "$SDKV/build-tools/$(basename "$BT")/aapt2"
 cat > "$SDKV/build-tools/$(basename "$BT")/aapt2" <<EOS
 #!/bin/sh
-[ "\$1" = link ] && { shift; exec "$BT/aapt2" link --version-code $VC --replace-version "\$@"; }
+if [ "\$1" = link ]; then
+    shift
+    echo 'package dev.ccnc.common; final class HmgMod {}' > build/gen/HmgMod.java || exit 1
+    exec "$BT/aapt2" link --version-code $VC --replace-version "\$@"
+fi
 exec "$BT/aapt2" "\$@"
 EOS
 chmod +x "$SDKV/build-tools/$(basename "$BT")/aapt2"
@@ -97,7 +109,9 @@ import json, sys
 src, out, v, apps = sys.argv[1:]
 s = open(src).read().replace("@VERSION@", v).replace("@APPS@", apps)
 m = json.loads(s)
-assert m["version"] == v and len(m["apps"]) == 13, "mod.json: version or apps"
+assert m["version"] == v and len(m["apps"]) == 16, "mod.json: version or apps"
+packages = {app["package"] for app in m["apps"]}
+assert len(packages) == 16 and {"dev.ccnc.automation", "dev.ccnc.phev"} <= packages and "dev.ccnc.camera" not in packages, "unexpected Creta apps"
 assert m["apps"][-1]["package"] == "dev.ccnc.home", "Home must be the last app"
 assert not [k for k in s.split('"') if k.startswith("@") and k.endswith("@")], "unreplaced @placeholder@"
 open(out, "w").write(s)
@@ -114,7 +128,8 @@ final class AppCert {
 EOJ
 sh "$HMGAPI_SDK/bin/build-mod.sh" "$M" "$B" "$W/work" > "$W/build-mod.log" 2>&1 || { cat "$W/build-mod.log"; exit 1; }
 unzip -l "$B/hooks.jar" | grep -q classes.dex || { echo "no hooks.jar"; exit 1; }
-mkdir -p "$B/bin" "$B/scripts" "$B/files"
+mkdir -p "$B/bin" "$B/scripts" "$B/files" "$B/camera-theme"
+HMGAPI_ENGINE_CP="$HMGAPI_SDK/lib/hmgapi-engine.jar" bash "$ROOT/creta/camera-theme/build.sh" "$B/camera-theme"
 echo "$CERT" > "$B/bin/app-signer"   # the root service serves only apps with this signer (RootServer.signedLikeUs)
 echo "$BASE-${V##*-}" > "$B/bin/VERSION"   # shown in the developer menu, e.g. 2.0.8.2-creta.1
 cp "$ROOT/ccnc-common/verify/verify.sh" "$ROOT/ccnc-common/verify/devtools.sh" "$B/scripts/"
@@ -138,10 +153,26 @@ mkdir -p "$W/v"; unzip -q "$Z" -d "$W/v"
 java -cp "$HMGAPI_SDK/lib/hmgapi-engine.jar" hmgapi.engine.Signing verify "$W/v" "$MOD_UUID" | sed 's/^/  /'
 if unzip -l "$Z" | grep -qiE '\.(key|p12|jks|pem|pfx|keystore|pass|java)$|build\.sh|mod\.json\.in'; then echo "a key, a source or a build file in the package"; exit 1; fi
 for a in $APPS; do [ -f "$W/v/apps/${a%%:*}.apk" ] || { echo "no apps/${a%%:*}.apk in the package"; exit 1; }; done
-[ -f "$W/v/hooks.jar" ] && [ -s "$W/v/files/welcome_hyundai.mp4" ] && [ -f "$W/v/bin/setup.sh" ] || { echo "package incomplete"; exit 1; }
+[ -f "$W/v/hooks.jar" ] && [ -s "$W/v/files/welcome_hyundai.mp4" ] && [ -f "$W/v/bin/setup.sh" ] && [ -d "$W/v/camera-theme" ] || { echo "package incomplete"; exit 1; }
+python3 - "$W/v" <<'PY_CHECK'
+import json, sys, zipfile
+from pathlib import Path
+root = Path(sys.argv[1])
+for app in (root/"apps").glob("*.apk"):
+    with zipfile.ZipFile(app) as apk:
+        if b"Ldev/ccnc/common/HmgMod;" not in apk.read("classes.dex"):
+            raise SystemExit(f"{app.name} missing HMG build marker")
+with zipfile.ZipFile(root/"apps/automation.apk") as apk:
+    dex = b"".join(apk.read(n) for n in apk.namelist() if n.endswith(".dex"))
+    assert b"IBCMService" in dex and b"Ldev/ccnc/automation/Windows;" in dex
+    assert b"Ldev/ccnc/automation/AutomationPolicy;" in dex and b"Window control unavailable" not in dex and b"isRearViewOn" in dex
+declared = {app['apk'] for app in json.loads((root/'mod.json').read_text())['apps']}
+assert {str(p.relative_to(root)) for p in root.rglob('*.apk')} == declared, "unexpected packaged APK"
+PY_CHECK
 # none of the car's files in the package or inside its APKs and jar (only our own code and ccNC's assets)
-if [ -d "$STOCK" ]; then
-    find "$STOCK" -type f -size +0 -exec md5sum {} + 2>/dev/null | cut -c1-32 | sort -u > "$W/stock.md5"
+{
+    find "$STOCK" -type f -size +0 -exec md5sum {} + | cut -c1-32 | sort -u > "$W/stock.md5"
+    [ -s "$W/stock.md5" ] || { echo "No stock files found in $STOCK"; exit 1; }
     rm -rf "$W/x"; mkdir -p "$W/x"
     for a in $(cd "$W/v" && find . -type f \( -name '*.apk' -o -name '*.jar' \)); do
         mkdir -p "$W/x/$a.d"; unzip -q "$W/v/$a" -d "$W/x/$a.d"
@@ -152,7 +183,7 @@ if [ -d "$STOCK" ]; then
     common=$(comm -12 "$W/stock.md5" "$W/pkg.md5")
     [ -z "$common" ] || { echo "the package holds a file the car has: $common"; exit 1; }
     echo "  no file of the car's in the package, its apps or its jar ($n files unpacked)"
-fi
+}
 
 echo "== plan ($PRODUCT, $(cat "$HMGAPI_SDK/VERSION") $(cut -c1-8 "$HMGAPI_SDK/BUILD"))"
 fail=0
@@ -172,7 +203,7 @@ if plan_unit "$CAR_MAP" "$PRODUCT" "$W/v"; then
     check "$PRODUCT: every point the hooks use is mapped" "" "$(plan_unmapped "$W/v" $PLAN_POINTS)"
     check "$PRODUCT: $ID's hooks load" "" "$(printf '%s\n' "$out" | grep "^hooks *$ID won't load" || true)"
     check "$PRODUCT: no optional point skipped on this car" "" "$(printf '%s\n' "$out" | grep -i "skipped\|not on this car" | grep "$ID" || true)"
-    check "$PRODUCT: no safety refusal" "" "$(printf '%s\n' "$out" | grep -i "protected\|safety point\|refus" | grep -v -E '^(safety |vehicle  may conditioning_setting [(]in P on verified builds only[.])' || true)"
+    check "$PRODUCT: no safety refusal" "" "$(printf '%s\n' "$out" | grep -i "protected\|safety point\|refus" | grep -v -E '^(safety |vehicle  may conditioning [(]refused unless READY|vehicle  may conditioning_setting [(]in P on verified builds only[.])' || true)"
     check "$PRODUCT: the root service runs as root" "1" "$(printf '%s\n' "$out" | grep -c "^service  $ID/root as root," || true)"
     check "$PRODUCT: no change to /system" "" "$(printf '%s\n' "$out" | grep "^change   /system" || true)"
 fi

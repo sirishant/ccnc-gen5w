@@ -18,6 +18,10 @@ v=; while IFS= read -r l; do case $l in package-version=*) v=${l#package-version
 # restarted, ccNC Home asks for it (dev.ccnc.home.Intro); after it, Home shows What's New (or the welcome tour).
 { echo "${v:-?}"; echo "boot $(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"; } > "$CCNC_DIR/updated" && chmod 644 "$CCNC_DIR/updated"
 
+# The voice button's step is ccNC Voice's since 2.1.1 (its own package): an older ccNC's record of it goes when Voice
+# isn't installed (this update takes that ccNC's patch out at the restart), so ccNC Home leaves the button alone.
+[ -d /data/nemesis/apps/ccnc.voice ] || rm -f "$CCNC_DIR/livepatch/voicekey"
+
 # Step records for the developer menu: a step's tool writes its own, but when NEMESIS reuses a cached result the
 # tool doesn't run. Fill in a missing one: a step turned off in ccNC Setup is off, else from LivePatch's table
 # (/data/nemesis/livepatch/table, one row per target: target output stock-md5 out-md5). A copy that differs from stock
@@ -35,6 +39,13 @@ for s in $STEPS; do
     echo $r > "$CCNC_DIR/livepatch/$n"
     chmod 644 "$CCNC_DIR/livepatch/$n"
 done
+
+# ccNC Camera (since 2.1.1.2): no camview patch; the camera screen is ccNC Camera's own window over the stock one,
+# on unless switched off in ccNC Setup (lp-off/camview, read by ccNC Camera at once, no rebuild; a new install
+# starts with it off since 2.1.1.3, see pre.sh). Always rewritten: an older install's "applied" or "off" record would
+# bring back the activity path or keep the window off for good.
+echo window > "$CCNC_DIR/livepatch/camview"
+chmod 644 "$CCNC_DIR/livepatch/camview"
 
 # The start-up screen step's md5 record (livepatch/consent.md5): ccNC only shows its start-up chooser while the mounted
 # SystemUI.odex has that md5. bin/lp-ccnc writes it, but not when NEMESIS reused a cached result: then run the tool
@@ -81,6 +92,10 @@ fi
 toast "ccNC installed. Restart the head unit to finish, then press Home and choose ccNC Home."
 # The seat key reaches ccNC Climate as a broadcast, which a never-opened ("stopped") app doesn't get: wake it (flag 32 = include stopped).
 am broadcast -f 32 -n dev.ccnc.climate/.SeatKeyReceiver -a dev.ccnc.climate.WAKE >/dev/null 2>&1
+# The same for ccNC Camera: the camera button in P reaches it only as stock's REVERSE_ON broadcast (CamView ignores WAKE).
+am broadcast -f 32 -n dev.ccnc.camera/.CamView -a dev.ccnc.camera.WAKE >/dev/null 2>&1
+# And the charging screen: it starts from the switch-off broadcast and has no icon to open it with (after WAKE only the light is seen to).
+am broadcast -f 32 -n dev.ccnc.charge/.Wake -a dev.ccnc.charge.WAKE >/dev/null 2>&1
 # The restart: inside a NEMESIS job (1.17+: a queue job or a direct `nemesis install`) `nemesis reboot` only asks, and
 # once the job and the queue are done NEMESIS counts down (Restart Now / Later). Run by hand, outside NEMESIS, it would
 # restart at once, so then only Home asks. Home waits while the request is there (/data/nemesis/queue/reboot.req) and

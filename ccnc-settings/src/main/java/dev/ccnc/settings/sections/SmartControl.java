@@ -35,7 +35,7 @@ final class SmartControl {
 
     /** True when ccNC may change this stock-table item (keyID of the stock app pkg). Other cars: upstream (all). */
     static boolean writable(String pkg, int key) {
-        if (!dev.ccnc.common.Creta.is()) return true;
+        if (!dev.ccnc.common.Backend.hmgapi()) return true;
         // 260902 provider.l CONVENIENCE maps 0/1 to 1/2 via ConvenienceUtils.pG (front) or pH (rear).
         // The table has two front variants. Only switches with a live binary answer are offered.
         if (VEHICLE.equals(pkg) && (key == 30957 || key == 30968 || key == 30958)) return true;

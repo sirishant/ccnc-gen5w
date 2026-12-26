@@ -2,14 +2,14 @@
   "id": "ccnc-creta",
   "name": "ccNC for Gen5W (Creta Electric)",
   "version": "@VERSION@",
-  "hmgapi": ">=2.0.0-alpha.12",
+  "hmgapi": ">=2.0.0-alpha.24",
   "vehicle": {
-    "read": ["gear.park", "charge.target_ac", "charge.target_dc", "hv.conditioning"],
-    "commands": ["charge_target", "conditioning_setting"]
+    "read": ["gear.park", "charge.target_ac", "charge.target_dc", "hv.conditioning", "hv.conditioning_active", "hv.ready", "hv.battery_temp_min", "conditioning.state"],
+    "commands": ["charge_target", "conditioning_setting", "conditioning", "ambient_light", "parked_dc", "parked_dog"]
   },
   "authors": ["JacobPantuso", "sirishant (Creta Electric and HMG-API hooks)"],
   "license": "MIT (code); fonts, artwork and videos are not MIT: private build",
-  "description": "ccNC Home and ccNC apps on the Creta Electric (India, 260902), with ccNC's own volume bar, start-up profile chooser and start-up video, ccNC Climate on the climate and seat keys, no side popups on the right-hand screen ccNC's USB message and native EV warning styling, all as hooks (nothing on /system changes). Each can be switched off in ccNC Setup > General > ccNC System Changes.",
+  "description": "Experimental Dog Mode and ignition-off DC charging display with separate vehicle permissions, ccNC Home and ccNC apps on the Creta Electric (India, 260902), with ccNC's own volume bar, start-up profile chooser and start-up video, ccNC Climate on the climate and seat keys, no side popups on the right-hand screen ccNC's USB message and native EV warning styling, all as hooks (nothing on /system changes). Each can be switched off in ccNC Setup > General > ccNC System Changes.",
   "system": [
     {"model": "SU2IEV", "region": "IND", "firmware": "260902"}
   ],
@@ -20,6 +20,12 @@
   ],
   "provides": {
     "launcher": [{ "package": "dev.ccnc.home", "class": ".HomeActivity" }]
+  },
+  "camera_theme": {
+    "dir": "camera-theme",
+    "switch_setting": "ccnc_change_rearcam",
+    "paint_setting": "ccnc_rearcam_paint",
+    "paint_file": "/data/ccnc/rearcam/paint"
   },
   "services": [
     { "name": "root", "jar": "apps/home.apk", "class": "dev.ccnc.common.RootServer",

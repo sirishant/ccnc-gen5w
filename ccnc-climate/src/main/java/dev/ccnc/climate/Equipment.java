@@ -18,7 +18,8 @@ import java.util.Locale;
  *     anything else = no button. When the options aren't valid (ignition off) the front seats fall back to the
  *     property the stock apps keep, {@code persist.sys.showSWRCFrontSeat} ("110" = heat, vent, wheel).</li>
  * <li>Steering-wheel heat: USM {@code getSWRC_SteeringwheelHeatingOpt == 1 && ...HeatingSWInf == 1} (stock mV()), or
- *     both unanswered on a unit whose front seats came from the BCM ({@link Usm#wheelAvailable}).</li>
+ *     both unanswered on a unit whose front seats came from the BCM, unless the BCM's getStrgWhlHeatingOpt says 0
+ *     (no heated wheel; the Sportage keeps it) ({@link Usm#wheelAvailable}).</li>
  * <li>Second temperature and SYNC: DATC {@code getClimateType()}; 1 and 5 are single zone (stock lB()).</li>
  * <li>AUTO and the fan range: DATC {@code isFrontMTCType()} = manual climate: no AUTO, 6 fan levels instead of 8.</li>
  * </ul>
@@ -137,25 +138,19 @@ final class Equipment {
         try { o = android.provider.Settings.Global.getString(c.getContentResolver(), SETTING); } catch (Throwable ignored) { }
         if (o != null && (s.fromVehicle || debuggable(c))) e = parse(o);
         if (e == null) e = detect(s);
-        if (o == null && s.fromVehicle && dev.ccnc.common.Creta.is()) creta(e, s);
+        if (o == null && s.fromVehicle && FrontPanel.relative()) reported(e, s);
         if (s.equipRead) log(e, s);
         return e;
     }
 
-    /**
-     * Creta fork: the Creta Electric's seat service answers -1 for every seat and wheel option, which {@link #detect}
-     * reads as "didn't answer" and so shows every seat. The car has dual-zone climate, ventilated front seats set by
-     * their own buttons (the stock screen has no seat control, and the seat writes aren't confirmed here), no wheel
-     * warmer, no rear seat controls, and AUTO only with automatic DATC and valid readback.
-     * The ccnc_climate_equipment override still wins when set.
-     */
-    private static void creta(Equipment e, Climate.State s) {
+    // A missing option is not evidence for a heater or a ventilator.
+    private static void reported(Equipment e, Climate.State s) {
+        // Relative panel requests have no seat or wheel opcodes. Option
+        // values describe installed hardware, not screen control support.
         e.drvHeat = e.drvVent = e.astHeat = e.astVent = false;
         e.rlHeat = e.rlVent = e.rrHeat = e.rrVent = false;
         e.wheel = false;
-        e.dual = true;
         e.auto = FrontPanel.automatic(s);
-        e.fanMax = 8;
     }
 
     private static boolean debuggable(Context c) {
@@ -163,9 +158,19 @@ final class Equipment {
     }
 
     private static String logged;
+    private static int[] loggedKey;
 
     /** One line per change (so once per start on a car): what is shown, then the raw values it came from. */
     private static void log(Equipment e, Climate.State s) {
+        // Every reading and every tap comes through here: the line is only built when something in it may have changed.
+        int[] key = {s.fromVehicle ? 1 : 0, s.drvOpt, s.astOpt, s.rlOpt, s.rrOpt, s.swOpt, s.swInf, s.climateType, s.frontMtc,
+                s.modeType, s.canSupport, s.wheelAvail ? 1 : 0, s.seatProp == null ? 0 : s.seatProp.hashCode(),
+                (e.drvHeat ? 1 : 0) | (e.drvVent ? 2 : 0) | (e.astHeat ? 4 : 0) | (e.astVent ? 8 : 0) | (e.wheel ? 16 : 0)
+                        | (e.rlHeat ? 32 : 0) | (e.rlVent ? 64 : 0) | (e.rrHeat ? 128 : 0) | (e.rrVent ? 256 : 0)
+                        | (e.dual ? 512 : 0) | (e.auto ? 1024 : 0),
+                e.drvSteps, e.astSteps, e.rlSteps, e.rrSteps, e.fanMax, e.override == null ? 0 : e.override.hashCode()};
+        if (java.util.Arrays.equals(key, loggedKey)) return;
+        loggedKey = key;
         String d = e + " | source=" + (s.fromVehicle ? "vehicle" : "demo") + " drvOpt=" + s.drvOpt + " astOpt=" + s.astOpt
                 + " rlOpt=" + s.rlOpt + " rrOpt=" + s.rrOpt + " swOpt=" + s.swOpt + " swInf=" + s.swInf
                 + " seatProp=" + (s.seatProp == null ? "-" : "'" + s.seatProp + "'") + " climateType=" + s.climateType

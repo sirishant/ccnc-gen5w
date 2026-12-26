@@ -59,7 +59,7 @@ public final class RootServer {
 
     private static final String SAFE = "[A-Za-z0-9_.:/-]+";
     private static final java.util.regex.Pattern SETTING = java.util.regex.Pattern.compile(
-            "settings put global (ccnc_hardkeys|ccnc_callscreen|ccnc_change_[a-z]+) [01]");
+            "settings put global ((ccnc_hardkeys|ccnc_callscreen|ccnc_change_[a-z]+) [01]|ccnc_rearcam_paint (stock|black|grey|silver|red|blue|teal|green|gold))");
 
     /**
      * The command to run for a request from {@code pkg}, or null when it isn't one ccNC sends (refused). Each is a fixed

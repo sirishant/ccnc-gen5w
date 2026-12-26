@@ -12,7 +12,16 @@ public final class FrontPanelTest {
         checks++;
     }
 
+    static final class Controller {
+        static int TRANSACTION_getClimateType = 31, TRANSACTION_isFrontMTCType = 36,
+            TRANSACTION_getClimateInfo = 38, TRANSACTION_supportAirCleaningSystemSettings = 18,
+            TRANSACTION_supportFrontClimateControl = 64, TRANSACTION_setFrontClimateControl = 65;
+    }
     public static void main(String[] args) {
+        assert FrontPanel.matches(Controller.class);
+        Controller.TRANSACTION_setFrontClimateControl = 66;
+        assert !FrontPanel.matches(Controller.class);
+        assert !FrontPanel.matches(Object.class);
         State a = new State();
         a.fromVehicle = true;
         a.frontMtc = 0;

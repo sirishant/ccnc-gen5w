@@ -27,6 +27,10 @@
     <uses-permission android:name="com.hkmc.permission.READ_MODE" />
     <uses-permission android:name="com.hkmc.permission.WRITE_MODE" />
 
+    <!-- Declare before use even if Voice is installed later (KitKat). -->
+    <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.VOICE" />
+
     <application android:name="dev.ccnc.common.CcncApp"
         android:label="Settings"
         android:icon="@drawable/ic_launcher"
@@ -94,5 +98,9 @@
             android:exported="true"
             android:screenOrientation="landscape"
             android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
+        <receiver android:name=".sections.VoiceReceiver"
+            android:permission="dev.ccnc.permission.VOICE" android:exported="true">
+            <intent-filter><action android:name="dev.ccnc.action.VOICE_COMMAND"/></intent-filter>
+        </receiver>
     </application>
 </manifest>

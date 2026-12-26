@@ -1,14 +1,103 @@
 # ccNC for Gen5W, Creta fork (HMG-API 2.0)
 
-This source port combines Jacob Pantuso’s [ccNC v2.1.0](https://github.com/JacobPantuso/ccnc-gen5w/tree/v2.1.0)
+## 2.1.2-creta.1
+
+This build pairs the [ccNC v2.1.2 sources](https://github.com/JacobPantuso/ccnc-gen5w/tree/d2c5c81e70b60d51846035b7be7c79ee2b239434) with the [Creta HMG-API alpha.24 fork](https://github.com/sirishant/HMG-API/tree/creta/2.0). The branch includes the energy history and trip graph, EV and PHEV screens, updated call handling and two experimental parked features. Only the SU2IEV 260902 configuration has been simulated.
+
+Upgrade the matching runtime first and restart before installing this mod. The mod requests parked_dc and parked_dog separately. The vehicle service owns the session and resolves named stock methods. See the [runtime notes](https://github.com/sirishant/HMG-API/blob/creta/2.0/parked/README.md) for the limits of off-car testing. Test with an empty cabin under continuous supervision. Climate operation and power release remain unverified on hardware.
+
+Use the local alpha.24 SDK with the previously shipped alpha.19 client JAR in lib/hmgapi-client.jar. The build deliberately rejects the experimental artwork client. Set V=2.1.2-creta.1 and BASE=2.1.2.0 when running the private build instructions below. No keys, firmware, private artwork or signed builds are distributed here.
+
+## Historical notes
+
+
+This source port combines Jacob Pantuso’s [ccNC v2.1.1.1](https://github.com/JacobPantuso/ccnc-gen5w/tree/v2.1.1.1)
 with his [HMG-API branch](https://github.com/JacobPantuso/ccnc-gen5w/tree/627b8e84bea4210e053a01209ae434296ea7778c).
 The Creta build uses HMG-API hooks for the car integrations. The generic upstream tooling remains in the tree.
 Use the Creta-specific build and tests below for this variant.
 
-**Status.** The head unit loaded 2.1.0-creta.7 on a Hyundai Creta Electric India running SU2IEV 260902.
-The host tests exercise hook policy, the startup chooser, climate taps and readback. Loading the mod does
-not verify every vehicle command, popup or timing condition. Camera preview code runs offline only.
-Artwork, fonts, startup videos, vehicle dumps, signing material and packages for this variant stay outside this source branch.
+**Vehicle test, 18 December 2026.** This source snapshot corresponds to ccNC 2.1.1-creta.4
+on a Hyundai Creta Electric India, SU2IEV 260902, with the Creta HMG-API development fork
+2.0.0-alpha.19. The version floor in the manifest alone cannot guarantee that the installed
+core implements this fork's extensions. This branch contains source for review. The private
+build assets, signing material, firmware dumps, device logs and installers stay local.
+
+The car still ran Voice Preview 0.1.0-creta.1 at the time of the camera test. The separate
+ccNC Voice 0.2.0-creta.1 companion in this tree awaits vehicle testing.
+
+## 2.1.1-creta.4 local test build
+
+Based on upstream 2.1.1.4. All 14 apps are packaged, including PHEV for other vehicles.
+Quick Control, Setup and Voice can request or cancel a conditioning session during a trip.
+Start requires READY, conditioning mode enabled and an inactive indicator. The service
+handles approval and battery temperature. Cancellation checks ccNC ownership. Changing
+the persistent mode or AC/DC targets still requires Park and readback.
+
+Automation exposes upstream triggers and actions, including reverse, projection, media,
+climate and front windows. Existing enabled routines may now execute previously hidden
+steps. Review them in Park. Front window commands use the upstream BCM interface
+without position feedback. Test equipment support individually. Automation uses the
+signed Climate receiver and honours Vehicle control. The optional Only in P condition
+is checked again after waits. Projection can open in any gear, other apps require P.
+The Creta build checks factory camera state before app, source and notice steps.
+No enabled routines means no polling. The physical SETUP button stays stock.
+
+The Creta package excludes ccNC Camera. Home skips CamLaunch on Creta and
+HMG-API. The upstream camera startup and keep-warm changes are present in
+source only. Instead, [the manifest](mod/mod.json.in) declares a camera_theme folder.
+[The artwork builder](camera-theme/build.sh) generates controls and combines them with icons
+from locally supplied ccNC camera artwork in `ccnc-camera/assets/ccnc/ui/cam`. Supply that
+directory separately, as the private asset helper does not populate it. The fork's HMG-API
+core handles eligible drawables inside the protected camera process. The ccNC mod provides
+assets and settings, with no mod callbacks there. The factory camera APK stays unchanged.
+
+The driver observed themed controls, repeated manual open and close, reverse to forward
+transitions and speed-based dismissal. Intermittent slow closes also occurred in earlier
+unthemed captures. These tests did not establish coverage of every warning, signal loss,
+early boot handover or recovery path.
+
+Off-car checks cover package signatures, receiver permissions, Creta settings,
+hook plans and coexistence. Quick Control needs vehicle testing.
+
+## 2.1.1-creta.3 local test build
+
+Install this before the ccNC Voice companion. The companion keeps the Voice Preview package identity
+so the update replaces it. Home lists ccNC Voice. Setup → General → ccNC System Changes offers Open ccNC Voice
+when the companion is installed and signed with the same certificate. HMG-API manages the optional wheel binding.
+
+The four command receivers require ordered broadcasts and the signature permission `dev.ccnc.permission.VOICE`.
+Home requests a temporary ambient override through HMG-API. Setup checks READY, conditioning mode and
+current state before requesting battery conditioning. It can cancel only the request owned by this ccNC mod.
+Navigation uses the ccNC Navigation hand-offs and needs working stock navigation for routing.
+
+The Creta climate receiver checks Park and Vehicle control, waits for live readings, then uses the existing
+front panel protocol and checks feedback. Try A/C, a fan step or a temperature request in Park. Driver Only
+and Sync require support from the car. Voice requests for seat, wheel, defrost, mode or power controls are declined.
+Check the screen for the final setting after an interrupted temperature change, which can move partway.
+
+Run `python3 creta/test/voice-receivers.py` after the build to check registration, simulated relative climate
+commands, failed readback, ambient and conditioning guards. Actual microphone input, vehicle acknowledgements and
+the timing of competing audio and climate sources still need on-car checks.
+
+## 2.1.1-creta.2 local test build
+
+Requires Creta HMG-API 2.0.0-alpha.18 for the SU2IEV colour table and restore checks.
+Setup → Vehicle → Lights offers Custom ambient colour when the vehicle reports support.
+Request a temporary override in Park. Choose Release to vehicle or change the factory colour to end it.
+The display acknowledges dispatch only. Confirm the physical light before relying on the result.
+
+Setup → General → ccNC System Changes → ccNC Valet Screen styles the next supported VRM lock.
+The stock app owns the keys, validation, indicators and lockout. Unknown layouts retain their original UI.
+Voice Preview is a separate optional mod. The stock camera remains in use.
+
+## 2.1.1-creta.1 local test build
+
+The port builds 13 apps. Setup uses HMG-API for manual battery conditioning, including owner approval,
+temperature readback and the engine's warm-pack refusal. The stock systems retain AVM, camera controls,
+custom ambient RGB and valet. Projection Extras still owns the voice gestures. The optional NEMESIS
+offline voice package, its receivers and the extra CarPlay voice feed are excluded.
+Hosted profile selection remains inside SystemUI. The standalone chooser's camera warm-up is disabled on SU2IEV.
+With a newer SDK, set HMGAPI_FLOOR_POINTS to the local alpha.12 SDK points.txt to check the private baseline.
 
 ## 2.1.0-creta.7 on SU2IEV.IND 260902
 
@@ -30,7 +119,7 @@ The alpha.11 engine does not recognize the new vehicle commands.
 
 Every hook: optional point (`"optional": true`: missing on a car = that change stays stock); switched in ccNC Setup >
 General > ccNC System Changes (`Settings.Global ccnc_change_<step>`, "0" = off, read each time the hook acts, unreadable
-= off); any error = the car's own behaviour; no hook in the rear camera's, eCall's or telematics' processes.
+= off); any error = the car's own behaviour; no ccNC mod hook in the rear camera's, eCall's or telematics' processes.
 
 | Step | Where (process) | Points | What |
 |---|---|---|---|

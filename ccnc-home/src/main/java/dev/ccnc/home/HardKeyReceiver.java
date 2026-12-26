@@ -17,6 +17,8 @@ import java.util.List;
  * and every stock receiver sits at priority 0. This one is at 1000, so it runs first and stops the stock app opening.
  * It lives in Home because Home is never a "stopped" package (the broadcasts don't include stopped packages).
  * Removing ccNC, or setting ccnc_hardkeys = 0 (adb: settings put global ccnc_hardkeys 0), gives the stock keys back.
+ * Holding SETUP opens the stock settings' main menu (stock: its General page, one level down), the way to a stock setting
+ * ccNC Settings doesn't have.
  * The MAP key stays stock: ccNC Navigation's Map tile opens the same stock map.
  */
 public final class HardKeyReceiver extends BroadcastReceiver {
@@ -27,7 +29,7 @@ public final class HardKeyReceiver extends BroadcastReceiver {
     static final String HARD_KEY = "dev.ccnc.action.HARD_KEY";
     /** ModeConstants.ShortcutReason: hardware key, long press, custom key, steering-wheel key. */
     static final int HWKEY = 3, HWLONGKEY = 0xe, HWKEY_CUSTOM = 0x12, HWKEY_SWRC = 0x13;
-    static final String NAVI_PKG = "dev.ccnc.navi", MEDIA_PKG = "dev.ccnc.media";
+    static final String NAVI_PKG = "dev.ccnc.navi", MEDIA_PKG = "dev.ccnc.media", SETTINGS_PKG = "dev.ccnc.settings";
     /** Receivers that only watch the NAV key (they open nothing); they still get a copy after we stop the broadcast. */
     static final String[] NAVI_WATCHERS = {"com.nemesis.manager", "com.hkmc.telematics.service", "com.mnsoft.navipopupservice"};
 

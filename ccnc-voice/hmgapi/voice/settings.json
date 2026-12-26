@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "settings": [
+    {"key":"voice_buttons","title":"Hold for ccNC Voice","type":"toggle","default":false,"description":"Turn off Swap voice press and hold in Projection Extras first. Tap for the phone assistant. Hold for 0.8 seconds to start ccNC Voice and listen."}
+  ]
+}

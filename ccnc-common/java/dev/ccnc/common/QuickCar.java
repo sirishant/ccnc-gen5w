@@ -138,9 +138,12 @@ public final class QuickCar {
     private static boolean cretaUserLevel(Object video) {
         if (cretaUserLevel == null) {
             boolean sensor = false;
-            if (Creta.is()) { Object o = call(video, "isNewLightSensorOn", new Class<?>[0]); sensor = Boolean.TRUE.equals(o); }
-            cretaUserLevel = Creta.is() && sensor;
-            if (Creta.is()) Log.i(TAG, "Creta: new light sensor " + sensor + (sensor ? ": levels through setUserBrightness, as the stock screen" : ": upstream calls"));
+            try {
+                video.getClass().getMethod("setUserBrightness", int.class);
+                sensor = Boolean.TRUE.equals(call(video, "isNewLightSensorOn", new Class<?>[0]));
+            } catch (Exception unavailable) { return false; }
+            cretaUserLevel = sensor;
+            Log.i(TAG, "New light sensor " + sensor + (sensor ? ": levels through setUserBrightness, as the stock screen" : ": upstream calls"));
         }
         return cretaUserLevel;
     }
@@ -160,7 +163,7 @@ public final class QuickCar {
         call(a, "setRearSleepMode", new Class<?>[]{int.class}, on ? 1 : 0);
         // Creta fork: the stock sound app (Utils.setRearSleepMode) follows the call with these two broadcasts, which
         // the status bar's Quiet Mode icon and the stock sound screens listen to.
-        if (Creta.is()) {
+        if (callInt(a, "getRearSleepMode", -1) == (on ? 1 : 0)) {
             try {
                 c.sendBroadcast(new Intent("com.mobis.action.CHANGED_RSM_STATUS"));
                 c.sendBroadcast(new Intent("mobis.intent.action.QUIET_MODE").putExtra("mobis.intent.extra.QUIET_MODE_ON", on ? 1 : 0));

@@ -57,5 +57,7 @@ if [ "$done_for" != "$inst" ]; then
 fi
 # The seat key reaches ccNC Climate as a broadcast, which a never-opened ("stopped") app doesn't get: wake it.
 am broadcast -f 32 -n dev.ccnc.climate/.SeatKeyReceiver -a dev.ccnc.climate.WAKE >/dev/null 2>&1
+# Initialize the charging receiver even on a fresh install before its first ACC event.
+am broadcast -f 32 -n dev.ccnc.charge/.Wake -a dev.ccnc.charge.WAKE >/dev/null 2>&1
 log "done"
 exit 0

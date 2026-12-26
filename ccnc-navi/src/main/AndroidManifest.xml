@@ -9,6 +9,10 @@
     <uses-permission android:name="com.hkmc.permission.ACCESS_NAVIGATION" />
 
     <uses-permission android:name="android.permission.BLUETOOTH"/>
+    <!-- Declare before use even if Voice is installed later (KitKat). -->
+    <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.VOICE" />
+
     <application android:name="dev.ccnc.common.CcncApp"
         android:label="Navigation"
         android:icon="@drawable/ic_launcher"
@@ -49,6 +53,10 @@
             <intent-filter>
                 <action android:name="com.mnsoft.navi.action.DestinationInfo" />
             </intent-filter>
+        </receiver>
+        <receiver android:name=".VoiceReceiver"
+            android:permission="dev.ccnc.permission.VOICE" android:exported="true">
+            <intent-filter><action android:name="dev.ccnc.action.VOICE_COMMAND"/></intent-filter>
         </receiver>
     </application>
 </manifest>

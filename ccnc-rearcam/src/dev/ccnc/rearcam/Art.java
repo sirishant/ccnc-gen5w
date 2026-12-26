@@ -3,6 +3,7 @@ package dev.ccnc.rearcam;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.LinearGradientPaint;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.geom.Ellipse2D;
@@ -35,8 +36,13 @@ import java.util.zip.CRC32;
  * (res/drawable-night-nodpi: near-black controls, light text). ccNC keeps that split: day entries get ccNC's light
  * card, night entries its dark slate card; both use the ccNC accent for pressed, selected and focused states.
  *
- * Only controls are drawn: the camera-view buttons' plate and selection glow, back, plus / minus, zoom, the
- * brightness bars, check boxes and radio buttons. Warning art (sensor segments, cross-traffic, doors, SOS, error),
+ * Older camera apps (Korean V039, US V015, Kia V016) have one dark set, all in res/drawable-nodpi, with other sizes:
+ * {@link #older} draws those, in the night look, into rearcam/older/. Their group names end in {@link Skin#OLDER}, so
+ * they only go into an app without a night set, and the day / night art only into one with it.
+ *
+ * Only controls and surfaces are drawn: the camera-view buttons' plate and selection glow, back, plus / minus, zoom,
+ * the brightness bars, check boxes and radio buttons, and the camera settings screens' page, list, popup, bottom
+ * buttons and slider. Warning art (sensor segments, cross-traffic, doors, SOS, error),
  * the car pictures and anything with text in it stay stock.
  */
 public final class Art {
@@ -57,6 +63,12 @@ public final class Art {
     static final Look NIGHT = new Look("res/drawable-night-nodpi/", 0xFF1A2530, 0x38FFFFFF, 0xFFFFFFFF, 0xFF0B4A5B,
             0xFF2A3642, 0xCC17212C, 0x33FFFFFF);
 
+    /** The older apps' one set: the night look in the day folder. */
+    static final Look OLDER = new Look(DAY.dir, NIGHT.card, NIGHT.border, NIGHT.glyph, NIGHT.press, NIGHT.track,
+            NIGHT.plate, NIGHT.plateBorder);
+
+    /** "" or "older/": the folder under rearcam/ the images go to; the group names' ending. */
+    private String sub = "", suffix = "";
     private final File out;
     private final List<String[]> rows = new ArrayList<String[]>();
 
@@ -67,7 +79,18 @@ public final class Art {
         boolean creta = a.length == 2 && "--su2iev-260902".equals(a[1]);
         if (a.length != 1 && !creta) { System.err.println("usage: Art <outdir> [--su2iev-260902]"); System.exit(2); }
         Art p = new Art(new File(a[0], "rearcam"));
-        if (creta) p.draw(NIGHT, true);
+        if (creta) {
+            p.draw(NIGHT, true);
+            p.settingsCreta(NIGHT);
+            p.railCreta(NIGHT);
+            // Keep the avm-preview folder for offline AVM preview scripts.
+            Art preview = new Art(new File(a[0], "avm-preview"));
+            for (String state : new String[]{"nor", "push", "sel", "disable"}) {
+                BufferedImage plate = widePlate(NIGHT, "push".equals(state), "sel".equals(state), 138, 78);
+                preview.nine("avm", "co_btn_bg_bottom_" + state + ".9.png",
+                        "disable".equals(state) ? fade(plate, 110) : plate, xy(17, 121), xy(17, 61));
+            }
+        }
         else for (Look l : new Look[]{DAY, NIGHT}) p.draw(l, false);
         p.list(new File(a[0], "rearcam.list"));
     }
@@ -92,9 +115,9 @@ public final class Art {
         if (creta) {
             // Keep the rounded corners outside every stretch band on the wide factory buttons.
             for (String state : new String[]{"nor", "push", "sel", "dis"}) {
-                BufferedImage button = widePlate(l, "push".equals(state), "sel".equals(state));
+                BufferedImage button = widePlate(l, "push".equals(state), "sel".equals(state), 136, 76);
                 nine("round", d + "cam_btn_bg_bottom_" + state + ".9.png",
-                        "dis".equals(state) ? fade(button, 110) : button, xy(17, 121), xy(16, 60));
+                        "dis".equals(state) ? fade(button, 110) : button, xy(17, 119), xy(16, 60));
             }
         } else {
             // The round bottom-row button plate (36x36 9-patch: a circle that stretches into a pill).
@@ -148,6 +171,268 @@ public final class Art {
             png("checks", d + "co_btn_radio_" + on + "_nor.png", radio(60, l, v, false));
             png("checks", d + "co_btn_radio_" + on + "_push.png", radio(60, l, v, true));
         }
+
+        if (!creta) settings(l);
+    }
+
+    /**
+     * The older apps' set (sizes and 9-patch divs read from the Korean V039 app; US V015 and Kia V016 are the same but
+     * for Kia's pressed list row). Their buttons are rectangles whose fixed corners are 15 to 17 px, so they become
+     * rounded cards, not pills. The text on all of it is white, but black on the value bubble.
+     */
+    private void older(Look l) throws IOException {
+        String d = l.dir;
+        nine("view", d + "cam_bg_view_button.9.png", plate(28, 28, l), xy(14, 15), xy(14, 15));
+        webp("view", d + "cam_btn_view_sel.webp", glow(87, 99));
+        for (String s : new String[]{"n", "p", "d"})
+            png("back", d + "cam_btn_back_" + s + ".png", back(69, l, s.equals("p") ? l.press : l.card, s.equals("d") ? 90 : 255));
+        png("backwide", d + "cam_btn_back_drvm_n.png", back(141, 84, l, l.card, 255));
+        png("backwide", d + "cam_btn_back_drvm_p.png", back(141, 84, l, l.press, 255));
+
+        // Bottom-row buttons of the camera view (136x76) and of the settings screens (138x78).
+        String r = d + "cam_btn_bg_bottom_", b = d + "co_btn_bg_bottom_";
+        int[] rx = xy(17, 121), ry = xy(16, 60), bx = xy(17, 121), by = xy(17, 61);
+        nine("round", r + "nor.9.png", box(136, 76, l.card, l.border, 0), rx, ry);
+        nine("round", r + "push.9.png", box(136, 76, l.press, l.border, 0), rx, ry);
+        nine("round", r + "sel.9.png", box(136, 76, l.card, 0, ACCENT), rx, ry);
+        nine("round", r + "dis.9.png", fade(box(136, 76, l.card, l.border, 0), 110), rx, ry);
+        nine("bottom", b + "nor.9.png", box(138, 78, l.card, l.border, 0), bx, by);
+        nine("bottom", b + "push.9.png", box(138, 78, l.press, l.border, 0), bx, by);
+        nine("bottom", b + "sel.9.png", box(138, 78, l.card, 0, ACCENT), bx, by);
+        nine("bottom", b + "disable.9.png", fade(box(138, 78, l.card, l.border, 0), 110), bx, by);
+
+        for (String s : new String[]{"plus", "minus"}) {
+            boolean plus = s.equals("plus");
+            for (String st : new String[]{"nor", "push", "dis"}) {
+                int fill = st.equals("push") ? l.press : l.card, a = st.equals("dis") ? 90 : 255;
+                png("plusminus", d + "cam_btn_" + s + "_" + st + ".png", square(69, l, fill, 0, plus, a));
+                png("plusminus", d + "cam_btn_" + s + "_ic_" + st + ".png", round(120, 72, 58, l, fill, plus, a));
+                png("setpm", d + "set_btn_" + s + "_" + st + ".png", round(120, 72, 58, l, fill, plus, a));
+            }
+        }
+        for (String s : new String[]{"in", "out"}) {
+            boolean plus = s.equals("in");
+            png("zoom", d + "cam_btn_zoom_" + s + "_nor.png", square(96, l, l.card, 0, plus, 255));
+            png("zoom", d + "cam_btn_zoom_" + s + "_push.png", square(96, l, l.press, 0, plus, 255));
+            png("zoom", d + "cam_btn_zoom_" + s + "_focus.png", square(96, l, l.card, ACCENT, plus, 255));
+            png("zoom", d + "cam_btn_zoom_" + s + "_dis.png", square(96, l, l.card, 0, plus, 90));
+        }
+
+        // Bars: the settings one is 364 wide with 174 px fills over it, the camera view's 540, filled from the middle.
+        png("bars", d + "cam_etc_bar_5_bg.png", track(364, 15, 2, 361, l.track, -1, -1));
+        png("bars", d + "cam_etc_bar_5_bar_plus.png", track(540, 15, 1, 538, l.track, 270, 538));
+        png("bars", d + "cam_etc_bar_5_bar_minus.png", track(540, 15, 1, 538, l.track, 1, 269));
+        png("bars", d + "cam_etc_bar_5_bg_new.png", segments(774, 15, l.track, -1, -1));
+        png("bars", d + "cam_etc_bar_plus.png", segments(774, 15, l.track, 388, 770));
+        png("bars", d + "cam_etc_bar_minus.png", segments(774, 15, l.track, 3, 386));
+        webp("bars", d + "cam_etc_bar_5_bar_01.webp", fillBar(174, 9, 0, 174));
+        webp("bars", d + "cam_etc_popup_bar_5_bg.webp", track(546, 15, 4, 541, l.track, -1, -1));
+        webp("bars", d + "cam_etc_popup_bar_5_bar_01.webp", fillBar(270, 9, 1, 270));
+
+        for (String on : new String[]{"on", "off"}) {
+            boolean v = on.equals("on");
+            png("checks", d + "co_btn_check_" + on + "_nor.png", check(60, l, v, false, false, 255));
+            png("checks", d + "co_btn_check_" + on + "_push.png", check(60, l, v, true, false, 255));
+            png("checks", d + "co_btn_check_" + on + "_focus.png", check(60, l, v, false, true, 255));
+            png("checks", d + "co_btn_check_" + on + "_disable.png", check(60, l, v, false, false, 100));
+            png("checks", d + "co_btn_check_" + on + "_focus_disable.png", check(60, l, v, false, true, 100));
+            png("checks", d + "co_btn_radio_" + on + "_nor.png", radio(60, l, v, false));
+            png("checks", d + "co_btn_radio_" + on + "_push.png", radio(60, l, v, true));
+        }
+
+        // Page, title bar and popup title: the stock bars are see-through with a line at the bottom; so are these.
+        int line = 0xFF26313C;
+        png("screen", d + "co_bg.png", nightPage(1280, 720));
+        nine("screen", d + "co_bg_title_bar.9.png", underline(90, 90, line, 0, 1), xy(44, 45), xy(45, 46));
+        nine("lines", d + "co_bg_list_line.9.png", hLine(60, 2, line), xy(30, 31), xy(1, 2));
+        png("lines", d + "co_bg_list_tabline.png", vLine(2, 540, line));
+        nine("popup", d + "co_bg_popup.9.png", card(120, 120, 9, l.card, l.border, true), xy(9, 111), xy(9, 111));
+        nine("popup", d + "co_bg_popup_title.9.png", underline(90, 90, line, 1, 2), xy(2, 88), xy(45, 46));
+
+        // The list, with the pressed row's two known layouts: whichever fits goes in.
+        int[][] push = {xy(85, 91), xy(69, 80)};
+        for (int k = 0; k < push.length; k++) {
+            String g = "list" + Skin.OR + (k + 1);
+            nine(g, d + "co_btn_bg_list_sel.9.png", listRow(375, 108, l, 0), xy(5, 370), xy(36, 37));
+            nine(g, d + "co_btn_bg_list_focus.9.png", listRow(375, 108, l, 1), xy(5, 370), xy(36, 37));
+            nine(g, d + "co_btn_bg_list_push.9.png", k == 0 ? "" : "kia/", listRow(375, 108, l, 0xFF1F2B37), xy(5, 370), push[k]);
+        }
+
+        // Slider: the thumb is a 75x39 box here, and the bubble's text is black, so the bubble stays light.
+        png("slider", d + "cam_btn_vol_box_nor.png", thumb(81, 39, l));
+        png("slider", d + "cam_btn_vol_bubble_01.png", bubble(81, 48, 0xFF8FDDF0, 38));
+        png("slider", d + "cam_ic_pointer.png", pointer(30, 12, 0xFFA9B6C2));
+    }
+
+    /**
+     * The camera settings screens (Setup > camera, the surround-view and split-screen brightness popups): the page
+     * background and title bar, the list's dividers and row states, the popup card and its title strip, the bottom
+     * button plates, the slider's thumb, value bubble and centre mark, and the settings plus / minus. The stock text
+     * colours stay: grey-teal #62797f by day and light grey #b6c1c8 at night (lists, the value on the slider's knob,
+     * the bubble), white when a row is selected and on the popup title, cyan when a row is active. So the page, list,
+     * popup card, bottom plates and knob keep their stock lightness (light by day, dark at night); the popup title
+     * strip and the value bubble are slate in both, which reads with white and with light grey text.
+     */
+    private void settings(Look l) throws IOException {
+        String d = l.dir;
+        boolean day = l == DAY;
+        int bar = day ? 0xFFF5F7F9 : 0xFF101922;        // title bar
+        int line = day ? 0xFFD2D9DF : 0xFF26313C;       // dividers
+        int rowPress = day ? 0xFFE1E7EC : 0xFF1F2B37;   // a pressed list row
+        int title = day ? 0xFF2B3742 : 0xFF223142;      // the popup's title strip (stock text on it is white)
+
+        // Page: ccNC's day grey, or its night gradient with the soft top-left glow.
+        png("screen", d + "co_bg.png", day ? solid(1920, 720, 0xFFF0F0F0) : nightPage(1920, 720));
+        nine("screen", d + "co_bg_title_bar.9.png", solid(18, 18, bar), xy(9, 10), xy(9, 10));
+
+        // Dividers: the list line (row 0 of 294x2, ends fading) and the vertical tab line (column 1 of 2x540).
+        nine("lines", d + "co_bg_list_line.9.png", hLine(294, 2, line), xy(2, 292), xy(1, 2));
+        png("lines", d + "co_bg_list_tabline.png", vLine(2, 540, line));
+
+        // List rows (375x108; only x 5..370 and row 36 stretch): selected / active, pressed, focused.
+        nine("list", d + "co_btn_bg_list_sel.9.png", listRow(375, 108, l, 0), xy(5, 370), xy(36, 37));
+        nine("list", d + "co_btn_bg_list_push.9.png", listRow(375, 108, l, rowPress), xy(5, 370), xy(36, 37));
+        nine("list", d + "co_btn_bg_list_focus.9.png", listRow(375, 108, l, 1), xy(5, 370), xy(36, 37));
+
+        // Popup card (33x33, corners in the fixed 16 px) and its title strip (90x90, fixed 45 px).
+        nine("popup", d + "co_bg_popup.9.png", card(33, 33, 14, l.card, l.border, true), xy(16, 17), xy(16, 17));
+        nine("popup", d + "co_bg_popup_title.9.png", card(90, 90, 14, title, 0, false), xy(45, 46), xy(45, 46));
+
+        // Bottom button plates (78x78, a circle that stretches into a pill), as the camera view's round buttons.
+        nine("bottom", d + "co_btn_bg_bottom_nor.9.png", disc(78, l.card, l.border, 0), xy(38, 39), xy(38, 39));
+        nine("bottom", d + "co_btn_bg_bottom_push.9.png", disc(78, l.press, l.border, 0), xy(38, 39), xy(38, 39));
+        nine("bottom", d + "co_btn_bg_bottom_sel.9.png", disc(78, l.card, 0, ACCENT), xy(38, 39), xy(38, 39));
+        nine("bottom", d + "co_btn_bg_bottom_disable.9.png", fade(disc(78, l.card, l.border, 0), 110),
+                xy(38, 39), xy(38, 39));
+
+        // Slider: the thumb (a 64 px knob in 81x81, the value is drawn on it), the value bubble and the centre mark.
+        png("slider", d + "cam_btn_vol_box_nor.png", knob(81, 64, l));
+        png("slider", d + "cam_btn_vol_bubble_01.png", bubble(81, 51, day ? 0xFF2B3742 : 0xFF2A3A4B));
+        png("slider", d + "cam_ic_pointer.png", pointer(30, 12, day ? 0xFF7A8691 : 0xFFA9B6C2));
+
+        // The settings plus / minus (120x72). The stock app has only a day set, shown at night too, so these are
+        // a slate button with a white glyph (as the stock navy ones) that sits well on both pages.
+        if (day) {
+            Look slate = new Look(d, 0, 0x33FFFFFF, 0xFFFFFFFF, 0, 0, 0, 0);
+            for (String s : new String[]{"plus", "minus"}) {
+                boolean plus = s.equals("plus");
+                png("setpm", d + "set_btn_" + s + "_nor.png", round(120, 72, 58, slate, 0xFF2B3742, plus, 255));
+                png("setpm", d + "set_btn_" + s + "_push.png", round(120, 72, 58, slate, 0xFF0090B3, plus, 255));
+                png("setpm", d + "set_btn_" + s + "_dis.png", round(120, 72, 58, slate, 0xFF2B3742, plus, 90));
+            }
+        }
+    }
+
+    /** Camera settings, popups, lists and sliders sized for SU2IEV 260902 (dark-only nodpi set). */
+    private void settingsCreta(Look l) throws IOException {
+        String d = DAY.dir;
+        int bar = 0xFF101922, line = 0xFF26313C, rowPress = 0xFF1F2B37, title = 0xFF223142;
+
+        png("screen", d + "co_bg.png", nightPage(1280, 720));
+        nine("screen", d + "co_bg_title_bar.9.png", solid(90, 90, bar), xy(44, 45), xy(45, 46));
+
+        nine("lines", d + "co_bg_list_line.9.png", hLine(60, 2, line), xy(30, 31), xy(1, 2));
+        png("lines", d + "co_bg_list_tabline.png", vLine(2, 540, line));
+
+        nine("list", d + "co_btn_bg_list_sel.9.png", listRow(375, 108, l, 0), xy(5, 370), xy(36, 37));
+        nine("list", d + "co_btn_bg_list_push.9.png", listRow(375, 108, l, rowPress), xy(5, 370), xy(36, 37));
+        nine("list", d + "co_btn_bg_list_focus.9.png", listRow(375, 108, l, 1), xy(5, 370), xy(36, 37));
+
+        // RSPA-shared co_bg_popup and co_btn_bg_bottom_* stay stock (rspa_main.xml uses both).
+        nine("popup", d + "co_bg_popup_title.9.png", solid(90, 90, title), xy(2, 88), xy(45, 46));
+
+        png("slider", d + "cam_btn_vol_box_nor.png", pillKnob(81, 39, l));
+        png("slider", d + "cam_btn_vol_bubble_01.png", bubble(81, 48, 0xFF2A3A4B));
+        png("slider", d + "cam_ic_pointer.png", pointer(30, 12, 0xFFA9B6C2));
+
+        Look slate = new Look(d, 0, 0x33FFFFFF, 0xFFFFFFFF, 0, 0, 0, 0);
+        for (String s : new String[]{"plus", "minus"}) {
+            boolean plus = s.equals("plus");
+            png("setpm", d + "set_btn_" + s + "_nor.png", round(120, 72, 58, slate, 0xFF2B3742, plus, 255));
+            png("setpm", d + "set_btn_" + s + "_push.png", round(120, 72, 58, slate, 0xFF0090B3, plus, 255));
+            png("setpm", d + "set_btn_" + s + "_dis.png", round(120, 72, 58, slate, 0xFF2B3742, plus, 90));
+        }
+    }
+
+    /** Rail background, left tabs and Creta-only grouped icons (home, rear assist) in ccNC palette. */
+    private void railCreta(Look l) throws IOException {
+        String d = DAY.dir;
+        nine("rail", d + "cam_bg_basic.9.png", solid(9, 9, 0xFF0B1117), xy(4, 5), xy(4, 5));
+        nine("tabs", d + "co_tab_left_nor.9.png", plate(50, 50, l), xy(25, 26), xy(24, 25));
+        nine("tabs", d + "co_tab_left_push.9.png", widePlate(l, true, false, 50, 50), xy(25, 26), xy(24, 25));
+        nine("tabs", d + "co_tab_left_sel.9.png", widePlate(l, false, true, 50, 50), xy(25, 26), xy(24, 25));
+
+        png("icons", d + "cam_ico_home_n.png", homeIcon(69, 87, 0xFFFFFFFF));
+        png("icons", d + "cam_ico_home_d.png", homeIcon(69, 87, 0x5AFFFFFF));
+        png("icons", d + "cam_ico_rear_ass_n.png", assistIcon(69, 87, false, 0xFFFFFFFF));
+        png("icons", d + "cam_ico_rear_ass_s.png", assistIcon(69, 87, false, ACCENT));
+        png("icons", d + "cam_ico_rear_ass_d.png", assistIcon(69, 87, false, 0x5AFFFFFF));
+        png("icons", d + "cam_ico_rear_ass_top_n.png", assistIcon(69, 87, true, 0xFFFFFFFF));
+        png("icons", d + "cam_ico_rear_ass_top_s.png", assistIcon(69, 87, true, ACCENT));
+        png("icons", d + "cam_ico_rear_ass_top_d.png", assistIcon(69, 87, true, 0x5AFFFFFF));
+    }
+
+    private static BufferedImage pillKnob(int w, int h, Look l) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        double r = h - 6;
+        g.setColor(c(l.card));
+        g.fill(new RoundRectangle2D.Double(3, 3, w - 6, h - 6, r, r));
+        g.setColor(c(ACCENT));
+        g.setStroke(new BasicStroke(3f));
+        g.draw(new RoundRectangle2D.Double(4.5, 4.5, w - 9, h - 9, r - 3, r - 3));
+        g.dispose();
+        return im;
+    }
+
+    private static BufferedImage homeIcon(int w, int h, int color) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setColor(c(color));
+        g.setStroke(new BasicStroke(3.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        double cx = w / 2.0, cy = h / 2.0;
+        Path2D roof = new Path2D.Double();
+        roof.moveTo(cx - 19, cy - 1);
+        roof.lineTo(cx, cy - 18);
+        roof.lineTo(cx + 19, cy - 1);
+        g.draw(roof);
+        Path2D body = new Path2D.Double();
+        body.moveTo(cx - 14, cy - 3);
+        body.lineTo(cx - 14, cy + 16);
+        body.lineTo(cx + 14, cy + 16);
+        body.lineTo(cx + 14, cy - 3);
+        g.draw(body);
+        g.draw(new RoundRectangle2D.Double(cx - 4.5, cy + 4, 9, 12, 3, 3));
+        g.dispose();
+        return im;
+    }
+
+    private static BufferedImage assistIcon(int w, int h, boolean top, int color) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setColor(c(color));
+        g.setStroke(new BasicStroke(3.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        double cx = w / 2.0, cy = h / 2.0;
+        // Minimal car silhouette + hitch/guide arc (top variant adds overhead split box)
+        if (top) {
+            g.draw(new RoundRectangle2D.Double(cx - 21, cy - 22, 18, 44, 6, 6));
+            g.draw(new RoundRectangle2D.Double(cx + 3, cy - 22, 18, 44, 6, 6));
+            g.draw(new RoundRectangle2D.Double(cx - 16, cy - 12, 8, 20, 4, 4));
+            g.draw(new Line2D.Double(cx + 8, cy + 12, cx + 16, cy + 12));
+            g.draw(new Line2D.Double(cx + 12, cy + 4, cx + 12, cy + 16));
+        } else {
+            g.draw(new RoundRectangle2D.Double(cx - 12, cy - 22, 24, 30, 8, 8));
+            Path2D beam = new Path2D.Double();
+            beam.moveTo(cx - 8, cy + 12);
+            beam.lineTo(cx - 18, cy + 25);
+            beam.moveTo(cx + 8, cy + 12);
+            beam.lineTo(cx + 18, cy + 25);
+            beam.moveTo(cx - 13, cy + 21);
+            beam.lineTo(cx + 13, cy + 21);
+            g.draw(beam);
+        }
+        g.dispose();
+        return im;
     }
 
     // ---------------------------------------------------------------- drawing
@@ -245,15 +530,15 @@ public final class Art {
         return im;
     }
 
-    private static BufferedImage widePlate(Look l, boolean pressed, boolean selected) {
-        BufferedImage im = image(136, 76);
+    private static BufferedImage widePlate(Look l, boolean pressed, boolean selected, int width, int height) {
+        BufferedImage im = image(width, height);
         Graphics2D g = g(im);
         g.setColor(c(pressed ? l.press : l.card));
-        g.fill(new RoundRectangle2D.Double(0, 0, 136, 76, 26, 26));
+        g.fill(new RoundRectangle2D.Double(0, 0, width, height, 26, 26));
         g.setColor(c(selected ? ACCENT : l.border));
         float stroke = selected ? 3f : 1f;
         g.setStroke(new BasicStroke(stroke));
-        g.draw(new RoundRectangle2D.Double(stroke / 2, stroke / 2, 136 - stroke, 76 - stroke,
+        g.draw(new RoundRectangle2D.Double(stroke / 2, stroke / 2, width - stroke, height - stroke,
                 26 - stroke, 26 - stroke));
         g.dispose();
         return im;
@@ -402,7 +687,7 @@ public final class Art {
         double d = 34, x = (s - d) / 2.0;
         g.setColor(c(push ? l.press : l.card));
         g.fill(new Ellipse2D.Double(x, x, d, d));
-        g.setColor(c(on ? ACCENT : (l == NIGHT ? 0x66FFFFFF : 0xFFAEB8C1)));
+        g.setColor(c(on ? ACCENT : (l != DAY ? 0x66FFFFFF : 0xFFAEB8C1)));
         g.setStroke(new BasicStroke(on ? 3f : 2f));
         g.draw(new Ellipse2D.Double(x + 1.5, x + 1.5, d - 3, d - 3));
         if (on) {
@@ -410,6 +695,185 @@ public final class Art {
             g.setColor(c(ACCENT));
             g.fill(new Ellipse2D.Double((s - dd) / 2.0, (s - dd) / 2.0, dd, dd));
         }
+        g.dispose();
+        return im;
+    }
+
+    private static BufferedImage solid(int w, int h, int color) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = im.createGraphics();
+        g.setColor(c(color));
+        g.fillRect(0, 0, w, h);
+        g.dispose();
+        return im;
+    }
+
+    /** ccNC's night background: the four-stop diagonal gradient with a soft glow top left (Palette.BG, GLOW1). */
+    private static BufferedImage nightPage(int w, int h) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setPaint(new LinearGradientPaint(0, 0, w, h, new float[]{0f, 0.35f, 0.7f, 1f},
+                new Color[]{c(0xFF0B1117), c(0xFF101922), c(0xFF15212C), c(0xFF0A1016)}));
+        g.fillRect(0, 0, w, h);
+        float r = 900;
+        g.setPaint(new RadialGradientPaint(0, 0, r, new float[]{0f, 1f}, new Color[]{c(0x44304A5E), c(0x00304A5E)}));
+        g.fill(new Ellipse2D.Double(-r, -r, 2 * r, 2 * r));
+        g.dispose();
+        return im;
+    }
+
+    /** A 1 px line on row 0 that fades out over the last 2 px at each end (as the stock one); row 1 empty. */
+    private static BufferedImage hLine(int w, int h, int color) {
+        BufferedImage im = image(w, h);
+        for (int x = 0; x < w; x++) {
+            int e = Math.min(x, w - 1 - x);
+            im.setRGB(x, 0, e >= 2 ? color : alpha(color, 40 + 70 * e));
+        }
+        return im;
+    }
+
+    /** A 1 px line in column 1 (column 0 empty), as the stock tab line. */
+    private static BufferedImage vLine(int w, int h, int color) {
+        BufferedImage im = image(w, h);
+        for (int y = 0; y < h; y++) im.setRGB(1, y, color);
+        return im;
+    }
+
+    /**
+     * A list row: {@code kind} 0 is selected / active (a faint accent wash with an accent bar on the left, so the
+     * stock grey, white or cyan text all read on it), 1 is focused (an accent outline), anything else a pressed
+     * row of that colour. The bar sits in the fixed left 5 px, the outline's corners in the fixed ends.
+     */
+    private static BufferedImage listRow(int w, int h, Look l, int kind) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        if (kind == 0) {
+            g.setColor(c(alpha(ACCENT, l == DAY ? 0x22 : 0x2E)));
+            g.fillRect(0, 0, w, h);
+            g.setColor(c(ACCENT));
+            g.fill(new RoundRectangle2D.Double(0, 12, 5, h - 24, 4, 4));
+        } else if (kind == 1) {
+            g.setColor(c(ACCENT));
+            g.setStroke(new BasicStroke(3f));
+            g.draw(new RoundRectangle2D.Double(1.5, 1.5, w - 3, h - 3, 6, 6));
+        } else {
+            g.setColor(c(kind));
+            g.fillRect(0, 0, w, h);
+        }
+        g.dispose();
+        return im;
+    }
+
+    /** A card: rounded top corners ({@code r}), and bottom ones too when {@code all}; a 1 px border when given. */
+    private static BufferedImage card(int w, int h, double r, int fill, int border, boolean all) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        Path2D p = new Path2D.Double();
+        double rb = all ? r : 0;
+        p.moveTo(0, r);
+        p.quadTo(0, 0, r, 0);
+        p.lineTo(w - r, 0);
+        p.quadTo(w, 0, w, r);
+        p.lineTo(w, h - rb);
+        p.quadTo(w, h, w - rb, h);
+        p.lineTo(rb, h);
+        p.quadTo(0, h, 0, h - rb);
+        p.closePath();
+        g.setColor(c(fill));
+        g.fill(all ? new RoundRectangle2D.Double(0, 0, w, h, 2 * r, 2 * r) : p);
+        if (border != 0) {
+            g.setColor(c(border));
+            g.setStroke(new BasicStroke(1f));
+            g.draw(new RoundRectangle2D.Double(0.5, 0.5, w - 1, h - 1, 2 * r - 1, 2 * r - 1));
+        }
+        g.dispose();
+        return im;
+    }
+
+    /** The slider knob: a {@code d} px disc (white by day, the dark card at night, as stock) with an accent ring. */
+    private static BufferedImage knob(int s, int d, Look l) {
+        BufferedImage im = image(s, s);
+        Graphics2D g = g(im);
+        double x = (s - d) / 2.0;
+        g.setColor(c(0x33000000));
+        g.fill(new Ellipse2D.Double(x, x + 2, d, d));
+        g.setColor(c(l == DAY ? 0xFFFFFFFF : l.card));
+        g.fill(new Ellipse2D.Double(x, x, d, d));
+        g.setColor(c(ACCENT));
+        g.setStroke(new BasicStroke(5f));
+        g.draw(new Ellipse2D.Double(x + 2.5, x + 2.5, d - 5, d - 5));
+        g.dispose();
+        return im;
+    }
+
+    /** A rounded card for a rectangular 9-patch (its corners fit the fixed 15 px). {@code ring}: an accent outline. */
+    private static BufferedImage box(int w, int h, int fill, int border, int ring) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        double r = 14;
+        g.setColor(c(fill));
+        g.fill(new RoundRectangle2D.Double(0.5, 0.5, w - 1, h - 1, 2 * r, 2 * r));
+        double sw = ring != 0 ? 2.5 : 1;
+        if (ring != 0 || border != 0) {
+            g.setColor(c(ring != 0 ? ring : border));
+            g.setStroke(new BasicStroke((float) sw));
+            g.draw(new RoundRectangle2D.Double(0.5 + sw / 2, 0.5 + sw / 2, w - 1 - sw, h - 1 - sw, 2 * r - sw, 2 * r - sw));
+        }
+        g.dispose();
+        return im;
+    }
+
+    /** See-through with a line over the last {@code t} rows, {@code in} px short of each side. */
+    private static BufferedImage underline(int w, int h, int color, int in, int t) {
+        BufferedImage im = image(w, h);
+        for (int y = h - t; y < h; y++) for (int x = in; x < w - in; x++) im.setRGB(x, y, color);
+        return im;
+    }
+
+    /** The older slider's thumb: a dark pill (x 3..77, as stock) with an accent ring; the value is drawn on it. */
+    private static BufferedImage thumb(int w, int h, Look l) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setColor(c(l.card));
+        g.fill(new RoundRectangle2D.Double(3, 0.5, w - 6, h - 1, h - 1, h - 1));
+        g.setColor(c(ACCENT));
+        g.setStroke(new BasicStroke(3f));
+        g.draw(new RoundRectangle2D.Double(4.5, 2, w - 9, h - 4, h - 4, h - 4));
+        g.dispose();
+        return im;
+    }
+
+    /** The value bubble: a slate pill (rows 1..41, where the stock text sits) with a tail pointing down. */
+    private static BufferedImage bubble(int w, int h, int fill) { return bubble(w, h, fill, 40); }
+
+    private static BufferedImage bubble(int w, int h, int fill, int body) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setColor(c(fill));
+        g.fill(new RoundRectangle2D.Double(3, 1, w - 6, body, body, body));
+        Path2D t = new Path2D.Double();
+        t.moveTo(w / 2.0 - 8, body);
+        t.lineTo(w / 2.0, body + 8);
+        t.lineTo(w / 2.0 + 8, body);
+        t.closePath();
+        g.fill(t);
+        g.dispose();
+        return im;
+    }
+
+    /** The slider's centre mark: a small rounded triangle pointing up (rows 5..10, x 10..20, as stock). */
+    private static BufferedImage pointer(int w, int h, int color) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setColor(c(color));
+        g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        Path2D t = new Path2D.Double();
+        t.moveTo(w / 2.0, 5);
+        t.lineTo(w / 2.0 + 5, 10.5);
+        t.lineTo(w / 2.0 - 5, 10.5);
+        t.closePath();
+        g.fill(t);
+        g.draw(t);
         g.dispose();
         return im;
     }
@@ -430,17 +894,25 @@ public final class Art {
 
     /** A compiled 9-patch: our pixels with the stock stretch divs, no padding (as stock), colour hints from ours. */
     private void nine(String group, String entry, BufferedImage im, int[] xd, int[] yd) throws IOException {
-        byte[] png = Png.encode(im.getWidth(), im.getHeight(), pixels(im));
-        write(group, entry, withChunk(png, npTc(im, xd, yd, new int[]{0, 0, 0, 0})));
+        nine(group, entry, "", im, xd, yd);
     }
 
-    private void write(String group, String entry, byte[] data) throws IOException {
-        File f = new File(out, entry);
+    private void nine(String group, String entry, String in, BufferedImage im, int[] xd, int[] yd) throws IOException {
+        byte[] png = Png.encode(im.getWidth(), im.getHeight(), pixels(im));
+        write(group, entry, in, withChunk(png, npTc(im, xd, yd, new int[]{0, 0, 0, 0})));
+    }
+
+    private void write(String group, String entry, byte[] data) throws IOException { write(group, entry, "", data); }
+
+    /** {@code in}: a folder of its own, for a second version of an entry. */
+    private void write(String group, String entry, String in, byte[] data) throws IOException {
+        String path = sub + in + entry;
+        File f = new File(out, path);
         f.getParentFile().mkdirs();
         FileOutputStream o = new FileOutputStream(f);
         o.write(data);
         o.close();
-        rows.add(new String[]{group, entry, out.getName() + "/" + entry});
+        rows.add(new String[]{group + suffix, entry, out.getName() + "/" + path});
     }
 
     private void list(File f) throws IOException {

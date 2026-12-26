@@ -15,7 +15,7 @@ COMMON="$(cd ../ccnc-common && pwd)"
 rm -rf build && mkdir -p build/res build/gen build/classes build/assets/fonts
 cp -R "$COMMON/fonts/." build/assets/fonts/
 cp -R "$COMMON/assets/." build/assets/
-[ -d src/main/assets ] && cp -R src/main/assets/. build/assets/
+[ -d src/main/assets ] && cp -RL src/main/assets/. build/assets/   # -L: call may be a link into the main worktree
 # A theme's start-up video package is built on the car (ThemeVideo): ccNC's own LivePatch tool, patcher and
 # descriptor from ccnc-welcome (no stock files).
 WEL="$(cd ../ccnc-welcome && pwd)"
@@ -29,6 +29,7 @@ if [ -n "${PREVIEW:-}" ]; then
   MANIFEST=build/AndroidManifest.xml
 fi
 
+light=()
 "$BT/aapt2" compile --dir src/main/res -o build/res/
 "$BT/aapt2" link -o build/unsigned.apk -I "$PLATFORM" \
   --manifest "$MANIFEST" \
@@ -36,9 +37,15 @@ fi
   --min-sdk-version 19 --target-sdk-version "${TARGET_SDK:-19}" ${DEBUGGABLE:+--debug-mode} \
   --java build/gen build/res/*.flat
 
+voice="$COMMON/voice/standalone"
+if [ -n "${HMGAPI_SDK:-}" ]; then
+  voice="$COMMON/voice/hmgapi"
+  client=$(realpath "$HMGAPI_SDK/lib/hmgapi-client.jar")
+  (cd build/classes && jar xf "$client" hmgapi/client)
+fi
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
-  -bootclasspath "$PLATFORM" -classpath "$PLATFORM" \
-  -d build/classes $(find src/main/java "$COMMON/java" build/gen ${PREVIEW:+src/preview/java} -name '*.java')
+  -bootclasspath "$PLATFORM" -classpath "$PLATFORM:build/classes" \
+  -d build/classes "${light[@]}" $(find src/main/java "$COMMON/java" "$voice" build/gen ${PREVIEW:+src/preview/java} -name '*.java')
 
 "$BT/d8" --min-api 19 --release --lib "$PLATFORM" --output build $(find build/classes -name '*.class')
 

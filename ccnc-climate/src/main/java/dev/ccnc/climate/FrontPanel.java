@@ -8,6 +8,31 @@ package dev.ccnc.climate;
 final class FrontPanel {
     private FrontPanel() {}
 
+    // Verify the controller interface on the installed framework. A matching
+    // interface alone never authorizes a tap. The service and live parcel
+    // must also report the applicable controls.
+    private static final boolean MATCH = detect();
+    static boolean relative() { return MATCH; }
+
+    static boolean matches(Class<?> stub) {
+        try {
+            return code(stub, "getClimateType") == 0x1f && code(stub, "isFrontMTCType") == 0x24
+                    && code(stub, "getClimateInfo") == 0x26 && code(stub, "supportAirCleaningSystemSettings") == 0x12
+                    && code(stub, "supportFrontClimateControl") == 0x40 && code(stub, "setFrontClimateControl") == 0x41;
+        } catch (Exception unsupported) { return false; }
+    }
+
+    private static int code(Class<?> stub, String name) throws ReflectiveOperationException {
+        java.lang.reflect.Field f = stub.getDeclaredField("TRANSACTION_" + name);
+        f.setAccessible(true);
+        return f.getInt(null);
+    }
+
+    private static boolean detect() {
+        try { return matches(Class.forName("com.hkmc.datc.IDATCService$Stub")); }
+        catch (Throwable missing) { return false; }
+    }
+
     private static final int[] BASIC = {1, 2};
     private static final int[] FOUR = {1, 2, 3, 4};
     private static final int[] SIX = {1, 2, 3, 4, 10, 7};

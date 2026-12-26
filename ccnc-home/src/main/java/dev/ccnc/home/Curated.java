@@ -43,6 +43,7 @@ final class Curated {
             {"com.daudio.app.dipo/.ui.DipoActivity", "Apple CarPlay", Icons.Kind.PROJECTION, null},
             {"dev.ccnc.phone/.MainActivity", "Phone", Icons.Kind.PHONE, "phone"},
             {"com.hkmc.bluetooth/com.android.contacts.DialtactsActivity", "Phone (stock)", Icons.Kind.PHONE, "phone"},
+            {"dev.ccnc.voice.preview/dev.ccnc.voice.VoiceActivity", "ccNC Voice", Icons.Kind.MEDIA, "voicerecognition"},
             {"dev.ccnc.voicememo/.MainActivity", "Voice Memo", Icons.Kind.VOICE_MEMO, "voicememo"},
             {"com.daudio.app.voicememo/.MainActivity", "Voice Memo (stock)", Icons.Kind.VOICE_MEMO, "voicememo"},
             {"dev.ccnc.weather/.MainActivity", "Weather", Icons.Kind.WEATHER, "weather"},
@@ -62,6 +63,9 @@ final class Curated {
             {"com.hkmc.daudio.app.ev3/.MainActivity", "EV (stock)", Icons.Kind.EV, "ev"},
             {"dev.ccnc.phev/.MainActivity", "Plug-in Hybrid", Icons.Kind.EV, "ev"},
             {"com.hkmc.daudio.app.phev2/.MainActivity", "Plug-in Hybrid (stock)", Icons.Kind.EV, "ev"},
+            {"com.hkmc.app.nmode.ui/.NMode_MainActivity", "N Mode", Icons.Kind.APP, "nmode"},   // stock, no icon of its own
+            {"dev.ccnc.automation/.MainActivity", "Automation", Icons.Kind.APP, null},   // its own icon (AppRepo)
+            {"dev.ccnc.dog/.MainActivity", "Dog Mode", Icons.Kind.APP, null},
             {"com.hkmc.telematics.apps.Vrm.main/.BluelinkUvoMenu", "Bluelink", Icons.Kind.APP, "bluelink"},
             {"dev.ccnc.profile/.MainActivity", "Profile", Icons.Kind.PROFILE, "userprofile"},
             {"com.hkmc.system.app.userprofile/.UserProfileMainActivity", "Profile (stock)", Icons.Kind.PROFILE, "userprofile"},
@@ -105,6 +109,15 @@ final class Curated {
                 {"com.android.settings/.Settings", "dev.ccnc.settings"},
         };
         for (String[] x : r) REPLACED.put(x[0], x[1]);
+    }
+
+    /**
+     * NEMESIS package apps with a ccNC icon (assets/ccnc/<brand>/icons, and in theme packs): drawn with it instead
+     * of the app's own icon. Component key -> icon name.
+     */
+    static final Map<String, String> MOD_ICONS = new HashMap<String, String>();
+    static {
+        MOD_ICONS.put("com.eqengine.app/.MainActivity", "eq");   // EQ Engine (github.com/alexkozler/Gen5W-EQ-Engine)
     }
 
     /** Shown in "Show hidden apps" but not on the pages until the owner unhides them. */
@@ -170,7 +183,9 @@ final class Curated {
             String label = (String) CARDS[i][1];
             // Kia's name for the connected-car service (the same stock app, com.hkmc.telematics.apps.Vrm.main).
             if (dev.ccnc.common.Fonts.kia() && label.startsWith("Bluelink")) label = "Kia Connect" + label.substring(8);
-            BY_KEY.put((String) CARDS[i][0], new Card(label, (Icons.Kind) CARDS[i][2], (String) CARDS[i][3], i));
+            String icon = (String) CARDS[i][3];
+            if ("bluelink".equals(icon) && dev.ccnc.common.Fonts.kia()) icon = "set_bluelink";   // the Kia set's Kia Connect logo
+            BY_KEY.put((String) CARDS[i][0], new Card(label, (Icons.Kind) CARDS[i][2], icon, i));
         }
     }
 

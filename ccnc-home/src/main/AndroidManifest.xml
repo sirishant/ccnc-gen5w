@@ -6,6 +6,7 @@
 
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="com.hkmc.permission.AUTOMOTIVE_STATE" />
     <!-- UsbWatch: the file names on a USB stick. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
@@ -23,6 +24,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Declare before use even if Voice is installed later (KitKat). -->
+    <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.VOICE" />
+
+    <permission android:name="dev.ccnc.permission.CLIMATE" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.CLIMATE" />
     <application android:name="dev.ccnc.common.CcncApp"
         android:label="ccNC Home"
         android:icon="@drawable/ic_launcher"
@@ -40,6 +47,7 @@
             android:authorities="dev.ccnc.home.theme"
             android:exported="true" />
 
+        <provider android:name=".TripHistory" android:authorities="dev.ccnc.home.consumption" android:exported="true" />
         <service android:name=".VolumeOsdService" android:exported="false" />
         <!-- Creta fork: running only while ccNC's bar can draw (the HMG-API mod hides the stock strip only then). -->
         <service android:name=".VolumeBarAlive" android:exported="false" />
@@ -106,6 +114,30 @@
                 <action android:name="com.hkmc.intent.action.SXM_SHORTCUT" />
             </intent-filter>
         </receiver>
+        <!-- A star button (head unit or steering wheel) set to a ccNC app: one action per app (dev.ccnc.common.StarKey). -->
+        <receiver android:name=".StarKeyReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="dev.ccnc.star.media" />
+                <action android:name="dev.ccnc.star.navi" />
+                <action android:name="dev.ccnc.star.phone" />
+                <action android:name="dev.ccnc.star.climate" />
+                <action android:name="dev.ccnc.star.radio" />
+                <action android:name="dev.ccnc.star.weather" />
+                <action android:name="dev.ccnc.star.ev" />
+                <action android:name="dev.ccnc.star.dog" />
+                <action android:name="dev.ccnc.star.phev" />
+                <action android:name="dev.ccnc.star.voicememo" />
+                <action android:name="dev.ccnc.star.automation" />
+                <action android:name="dev.ccnc.star.profile" />
+                <action android:name="dev.ccnc.star.settings" />
+                <action android:name="dev.ccnc.star.RESET" />
+            </intent-filter>
+            <!-- A star button held: ahead of the stock Button settings (0), whose page would reset a ccNC choice. -->
+            <intent-filter android:priority="1000">
+                <action android:name="com.mobis.intent.action.CUSTOM_SHORTCUT" />
+                <action android:name="com.mobis.intent.action.SWRC_CUSTOM_SHORTCUT" />
+            </intent-filter>
+        </receiver>
         <!-- ccNC's low-battery popup (LowBatteryPopup): the LivePatch step "lowbattery" turns the EV app's own popup launch
              into this broadcast; the popup is an overlay window over whatever is on screen, CarPlay included. -->
         <receiver android:name=".LowBatteryPopup$Receiver" android:exported="true">
@@ -120,6 +152,10 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
+        </receiver>
+        <receiver android:name=".VoiceReceiver"
+            android:permission="dev.ccnc.permission.VOICE" android:exported="true">
+            <intent-filter><action android:name="dev.ccnc.action.VOICE_COMMAND"/></intent-filter>
         </receiver>
     </application>
 </manifest>

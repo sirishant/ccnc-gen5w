@@ -7,6 +7,14 @@ package dev.ccnc.hmgapi;
 public final class Logic {
     private Logic() {}
 
+    public static final String BT = "com.hkmc.bluetooth";
+
+    public static boolean callLayer(String owner, int type, boolean alert, boolean incoming,
+            boolean hold, boolean reject, boolean enabled, boolean signedHome, boolean permitted) {
+        return BT.equals(owner) && type == 2008 && alert && incoming && hold && reject
+                && enabled && signedHome && permitted;
+    }
+
     public static final String CLIMATE_PKG = "com.hkmc.telematics.service.apps.climate";
     public static final String CLIMATE_PANEL = CLIMATE_PKG + ".activities.NewClimateControl";
     public static final String SEAT_POPUP = CLIMATE_PKG + ".activities.SeatHeatVentPopup";
@@ -147,7 +155,7 @@ public final class Logic {
      * it. The profile is already selected there. confirm() is still never called without canClose().
      */
     public static final class ConsentOps {
-        public static final int PENDING = 1, CONTINUE = 2, CONFIRMING = 3, LEFT = 4;
+        public static final int PENDING = 1, CONTINUE = 2, CONFIRMING = 3, LEFT = 4, BLOCKED = 5;
         /** How long canClose() may say no (after a tap or the countdown) before the stock screen is shown instead. */
         public static final long GIVE_UP_MS = 12000;
         /** When canClose() first said no (-1: not yet); the hand-over to the stock screen happened. */
@@ -169,12 +177,18 @@ public final class Logic {
             try {
                 switch (what) {
                     case PENDING: return !failed && !gaveUp && screen.up();
+                    case BLOCKED:
+                        // Probing readiness must not request confirmation or start the refusal timer.
+                        if (continued || confirmSeen) return false;
+                        if (failed || gaveUp || left || !screen.up() || !screen.canClose()) return true;
+                        refusedSince = -1;
+                        return false;
                     case CONFIRMING: return continued || confirmSeen;
                     case LEFT: left = true; return true;
                     case CONTINUE:
                         if (continued || confirmSeen) return true;
                         if (!screen.up()) return false;
-                        if (gaveUp) return false;
+                        if (failed || gaveUp || left) return false;
                         if (!screen.canClose()) {
                             if (refusedSince < 0) refusedSince = now;
                             else if (now - refusedSince >= GIVE_UP_MS) gaveUp = true;
@@ -194,7 +208,7 @@ public final class Logic {
             } catch (Throwable t) {
                 lastError = String.valueOf(t);
                 failed = true;
-                return false;
+                return what == BLOCKED;
             }
         }
     }

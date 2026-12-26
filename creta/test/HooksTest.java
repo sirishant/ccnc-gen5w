@@ -28,6 +28,14 @@ public final class HooksTest {
     }
 
     public static void main(String[] a) throws Exception {
+        for (int mask = 0; mask < 512; mask++) {
+            boolean match = Logic.callLayer((mask & 1) != 0 ? Logic.BT : "com.android.phone",
+                    (mask & 2) != 0 ? 2008 : 2002, (mask & 4) != 0, (mask & 8) != 0,
+                    (mask & 16) != 0, (mask & 32) != 0, (mask & 64) != 0,
+                    (mask & 128) != 0, (mask & 256) != 0);
+            if (match != (mask == 511)) throw new AssertionError("call layer " + mask);
+        }
+        check("call window fingerprint and fallback combinations", true, true);
         Object[] aaNotice = {2, "device"};
         check("startup timed media-off banner", true, Logic.startupBanner(false, new Object[0], 15000));
         check("never intercept panel enable", false, Logic.startupBanner(false, new Object[]{true}, 15000));
@@ -48,6 +56,27 @@ public final class HooksTest {
         check("other title", false, Logic.chooserWindow(rootView, rootView, 2033, "Loading", 0xa20));
         check("different flags", false, Logic.chooserWindow(rootView, rootView, 2033, "ConsentScreen", 0xa21));
         check("already accelerated", false, Logic.chooserWindow(rootView, rootView, 2033, "ConsentScreen", 0x1000a20));
+        for (int duration : new int[]{5000, 20000}) {
+            Screen boot = new Screen();
+            Logic.ConsentOps gate = new Logic.ConsentOps(boot);
+            long start = -1;
+            for (long now = 0; now <= duration + 3000; now += 250) {
+                boot.can = now >= duration;
+                boolean blocked = gate.handle(Logic.ConsentOps.BLOCKED, now);
+                if (blocked != !boot.can) throw new AssertionError("readiness " + now);
+                if (blocked) start = -1;
+                else if (start == -1) start = now;
+                else if (now - start >= 3000) gate.handle(Logic.ConsentOps.CONTINUE, now);
+                if (now < duration + 3000 && boot.confirmCalls != 0) throw new AssertionError("early confirm");
+            }
+            check("host blocked " + duration + " ms: one full countdown", duration + 3000L, gate.continuedAt);
+            check("readiness doesn't start the give-up timer", -1L, gate.refusedSince);
+        }
+        Screen broken = new Screen();
+        broken.throwOnCanClose = true;
+        Logic.ConsentOps probe = new Logic.ConsentOps(broken);
+        check("readiness failure blocks", true, probe.handle(Logic.ConsentOps.BLOCKED, 0));
+        check("readiness failure hands back to stock", false, probe.handle(Logic.ConsentOps.PENDING, 1));
         // ---- the chooser's continue: confirm() only when canClose() says yes ----
         Screen s = new Screen();
         Logic.ConsentOps o = new Logic.ConsentOps(s);
@@ -169,6 +198,8 @@ public final class HooksTest {
         String home = "dev.ccnc.home", st = "dev.ccnc.storage";
         String[][] yes = {
             {"settings put global ccnc_change_consent 0", home},
+            {"settings put global ccnc_change_rearcam 0", "dev.ccnc.settings"},
+            {"settings put global ccnc_rearcam_paint blue", "dev.ccnc.settings"},
             {"settings put global ccnc_hardkeys 1", "dev.ccnc.settings"},
             {"sh /data/data/dev.ccnc.storage/files/scan.sh /dev/ccnc-storage/scan.txt", st},
             {"sh /data/data/dev.ccnc.storage/files/usb-delete.sh /storage/usb0 /data/data/dev.ccnc.storage/cache/t", st},
@@ -186,6 +217,7 @@ public final class HooksTest {
             {"setprop sys.powerctl reboot", home},
             {"id", home},
             {"settings put global ccnc_change_consent 0; rm -rf /data", home},
+            {"settings put global ccnc_rearcam_paint neon", "dev.ccnc.settings"},
             {"settings put secure enabled_notification_listeners x", home},
             {"sh /data/data/dev.ccnc.storage/files/scan.sh x", home},
             {"sh /data/data/dev.ccnc.storage/files/evil.sh", st},

@@ -53,6 +53,7 @@ public final class StartupProfile extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, Intent i) {
         String a = i == null ? null : i.getAction();
+        TripHistory.power(c, i);
         // Creta fork, HMG-API mod: the volume bar runs from boot (and after any start signal), not only once Home's screen
         // was opened: the mod's system_server hook leaves the stock strip on whenever the bar isn't running.
         if (dev.ccnc.common.Backend.hmgapi()) try { c.startService(new Intent(c, VolumeOsdService.class)); } catch (Throwable t) { }
@@ -109,6 +110,7 @@ public final class StartupProfile extends BroadcastReceiver {
             if (ok) { Log.i(TAG, "start-up chooser opened in Home (" + how + ")"); StartupDiary.note(c, "chooser opened (" + how + ")"); return; }
             StartupDiary.note(c, "chooser couldn't open in Home (" + how + ")");
             StartupHold.release("start-up chooser not opened here");
+            main.postDelayed(new Runnable() { @Override public void run() { ProfileCache.refresh(c); } }, 5000);
             if (StartupScreen.startChooser(c)) Log.i(TAG, "start-up chooser started in ccNC Profile (" + how + ")");
         } });
     }
@@ -187,6 +189,7 @@ public final class StartupProfile extends BroadcastReceiver {
                 StartupDiary.note(c, "fresh start, SystemUI step not active");
             }
             main.post(new Runnable() { @Override public void run() { StartupHold.release("no ccNC start-up chooser"); } });
+            main.postDelayed(new Runnable() { @Override public void run() { ProfileCache.refresh(c); } }, 5000);
             int def = Profiles.setting(c, "default_profile", -1);
             int auto = Profiles.setting(c, "auto_advance", 3);
             boolean early = EARLY_CONFIRM && Profiles.setting(c, "auto_advance_custom", 0) == 1 && auto >= 0 && auto < STOCK_AUTO;

@@ -114,11 +114,13 @@ public final class DisplaySection extends Section {
                 }
             });
         }
-        if (sc == null) return;
-        if (supportsBluelight()) {
+        if (sc != null && supportsBluelight(x)) {
             Object bl = make(x, "com.hkmc.bluelight.BluelightManager");
             if (bl != null) bluelight(c, bl);
         }
+        // The AVM display remains managed by the factory app on SU2IEV.
+        if (!dev.ccnc.common.Backend.hmgapi()) CameraSettings.tab(c);
+        if (sc == null) return;
         power(c, x);
     }
 
@@ -173,7 +175,7 @@ public final class DisplaySection extends Section {
                         new Fn.SetInt() { @Override public void set(int v) {
                             // Creta fork: illumination() runs only with the new light sensor, and the Creta's stock
                             // Illumination screen then always uses setUserBrightness + user_bright (DisplayIlluminationNew.aY).
-                            if (callInt(video, "getNewBrightnessSettingOption", 1) == 1 || dev.ccnc.common.Creta.is()) {
+                            if (callInt(video, "getNewBrightnessSettingOption", 1) == 1 || callBool(video, "isNewLightSensorOn", false)) {
                                 callSet(video, "setUserBrightness", v * 10);
                                 Sys.putInt(x, userKey(x, "user_bright"), v);
                             } else {
@@ -187,7 +189,7 @@ public final class DisplaySection extends Section {
 
     private static int brightness(Context x, Object video, int min) {
         int v;
-        if (callInt(video, "getNewBrightnessSettingOption", 1) == 1 || dev.ccnc.common.Creta.is()) {   // Creta fork: see the setter
+        if (callInt(video, "getNewBrightnessSettingOption", 1) == 1 || callBool(video, "isNewLightSensorOn", false)) {   // Creta fork: see the setter
             // Stock bar shows the service's current brightness (onCurrentBrightness, 10 per step), else user_bright.
             int cur = DisplaySectionDex.last();
             v = cur > 0 ? cur / 10 : sysGet(x, userKey(x, "user_bright"), -1);
@@ -227,9 +229,9 @@ public final class DisplaySection extends Section {
     }
 
     /** Stock check: Utils.isSupportMinimumStep(6) (public, inherited by the stock Utils class a.d). */
-    private boolean supportsBluelight() {
+    static boolean supportsBluelight(Context x) {
         try {
-            Class<?> d = sc.getClassLoader().loadClass(PKG + ".a.d");
+            Class<?> d = dev.ccnc.settings.api.Car.pkg(x, PKG).getClassLoader().loadClass(PKG + ".a.d");
             boolean r = Boolean.TRUE.equals(d.getMethod("isSupportMinimumStep", int.class).invoke(null, 6));
             Log.i(TAG, "isSupportMinimumStep(6) = " + r);
             return r;
@@ -239,7 +241,7 @@ public final class DisplaySection extends Section {
         }
     }
 
-    private static int levelOf(String name, int def) {
+    static int levelOf(String name, int def) {
         try {
             Class<?> e = Class.forName("com.hkmc.bluelight.BluelightConstants$BluelightLevel");
             Object v = e.getField(name).get(null);

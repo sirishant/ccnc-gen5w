@@ -45,6 +45,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private List<AppRepo.Entry> entries = new ArrayList<AppRepo.Entry>();
 
     private FrameLayout root;
+    /** The stock Valet Mode state and ccNC's valet face over Home while it is on. */
+    private Valet valet;
+    private ValetView valetView;
     private Intro intro;   // Restart / Welcome / What's New screens
     private ChromeViews.TopBar topBar;
     private Pager pager;
@@ -84,7 +87,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     private final BroadcastReceiver clock = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            topBar.invalidate();
+            topBar.refresh();
             if (welcome != null) welcome.invalidate();
             refreshTheme(); // Auto: the clock decides where the car can't (DayNight)
         }
@@ -93,9 +96,32 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     /** KitKat can pause Home twice without a resume between (after a profile switch's recreate): unregister once. */
     private boolean clockOn;
 
+    /**
+     * Apps added or removed, a phone connecting or leaving. Behind another app: one reload when Home is seen again.
+     * In front: one reload for a burst (the car sends the projection broadcasts in pairs).
+     */
     private final BroadcastReceiver packages = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { reload(); }
+        @Override public void onReceive(Context c, Intent i) {
+            if (!shown) { reloadOnShow = true; return; }
+            handler.removeCallbacks(reloadSoon);
+            handler.postDelayed(reloadSoon, 500);
+        }
     };
+    private final Runnable reloadSoon = new Runnable() {
+        @Override public void run() { if (shown) reload(); else reloadOnShow = true; }
+    };
+    private boolean shown, reloadOnShow;
+
+    @Override protected void onStart() {
+        super.onStart();
+        shown = true;
+        if (reloadOnShow) { reloadOnShow = false; reload(); }
+    }
+
+    @Override protected void onStop() {
+        shown = false;
+        super.onStop();
+    }
 
     private static java.lang.ref.WeakReference<HomeActivity> live;
 
@@ -116,6 +142,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         try { registerReceiver(popupActive, new android.content.IntentFilter(POPUP_ACTIVE)); } catch (Throwable ignored) { }
         StartupProfile.run(this);     // default profile / auto-advance on the start-up profile screen
         QuickControl.install(this);   // swipe down from the top edge, over any app
+        if (!dev.ccnc.common.Backend.hmgapi()) CamLaunch.install(this);      // ccNC Camera at once when stock asks, even while broadcasts queue after start-up
+        ClimateWarm.install(this);    // ccNC Climate loaded ahead of the climate and seat buttons
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         dp = getResources().getDisplayMetrics().density;
@@ -292,6 +320,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         registerReceiver(packages, mf);
 
         reload();
+        if (!dev.ccnc.common.Backend.hmgapi()) {
+            valet = new Valet(this, new Valet.Listener() {
+                @Override public void onValet(Valet.Mode m) { showValet(m); }
+            });
+            valet.start();
+        }
         dev.ccnc.common.StartupHold.run("phone", new Runnable() { @Override public void run() { phone.start(); } });
         handleExtras(getIntent());
     }
@@ -313,7 +347,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         }
         if (i != null && i.getBooleanExtra("themes", false)) {
             i.removeExtra("themes");
-            root.post(new Runnable() { @Override public void run() { showThemes(); } });
+            root.post(new Runnable() { @Override public void run() { if (valetView == null) showThemes(); } });
         }
     }
 
@@ -333,6 +367,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     @Override protected void onResume() {
         super.onResume();
+        if (valet != null) valet.refresh(null);   // a VALET_ON/OFF sent while Home wasn't running
         checkProfile();
         rescueSeatPopup();
         if (splitHider == null) splitHider = new SplitScreenHider(this);
@@ -353,7 +388,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             if (resumed) nowPlaying.start();
         } });
         dev.ccnc.common.StartupHold.run("intro", new Runnable() { @Override public void run() {
-            if (resumed) intro.resume();
+            if (resumed && valetView == null) intro.resume();
         } });
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
@@ -361,7 +396,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         f.addAction(Intent.ACTION_LOCALE_CHANGED);
         f.addAction("android.bluetooth.adapter.action.STATE_CHANGED");
         if (!clockOn) { registerReceiver(clock, f); clockOn = true; }
-        topBar.invalidate();
+        topBar.refresh();
         refreshTheme();
         handler.removeCallbacks(dayNightTick);
         handler.postDelayed(dayNightTick, DAY_NIGHT_MS);
@@ -398,6 +433,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     @Override protected void onDestroy() {
+        if (valet != null) valet.stop();
         closeWidgetPopup();
         try { unregisterReceiver(popupActive); } catch (Throwable ignored) { }
         evHandler.removeCallbacksAndMessages(null);
@@ -445,6 +481,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         setWeatherSubtitle(weather.cached());
         updateWelcomeWeather();
         updatePhone();
+        if (nowPlaying != null) streamingCard(nowPlaying);
         builtW = -1;
         buildPages();
         refreshSlots();   // a battery or trip card on the app pages needs the car's data too
@@ -500,7 +537,24 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private void applyNowPlaying(NowPlaying n) {
         boolean show = n.valid && n.title != null && n.fromPhone();
         welcome.setNowPlaying(show ? n.title : null, show ? n.artist : null, show ? n.art : null, n.playing());
+        streamingCard(n);
     }
+
+    /** The music streaming app's own card names the Melon or Genie song under its label. */
+    private void streamingCard(NowPlaying n) {
+        final String line = n == null || !n.valid || n.title == null || !n.fromStreaming() ? null
+                : n.artist == null ? n.title : n.title + "\n" + n.artist;
+        for (AppRepo.Entry e : entries)
+            if (STREAMING_PKG.equals(e.component.getPackageName())) {
+                if (android.text.TextUtils.equals(e.subtitle, line)) return;
+                e.subtitle = line;
+                forEachCard(new CardOp() {
+                    @Override public void apply(CardView c) { if (STREAMING_PKG.equals(c.entry.component.getPackageName())) c.invalidate(); }
+                });
+                return;
+            }
+    }
+    private static final String STREAMING_PKG = "com.daudio.app.musicstreaming";
 
     private void updatePhone() {
         if (cpNowPlaying == null) cpNowPlaying = new Iap2NowPlaying(this);
@@ -616,11 +670,11 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 // Kept in tenths: Trip divides the difference, so a short trip isn't off by up to a whole unit.
                 int o = ((Number) g.invoke(m, 0x1f)).intValue();
                 odo = o > 0 && o != 0xffffff ? o : -1;
-                if (dev.ccnc.common.Creta.is()) {
+                if (e == 0 && t == 0xffff) {
                     // Creta fork: ELECTRIC_DTE stays 0 here; the range is in ADDED_DIST_DATC_OFF (as ccNC EV, Creta.range).
                     int packed = ((Number) g.invoke(m, dev.ccnc.common.Creta.ADDED_DIST_DATC_OFF)).intValue();
                     int off = ((Number) g.invoke(m, dev.ccnc.common.Creta.DISPLAY_DTE_OFF)).intValue();
-                    range = dev.ccnc.common.Creta.range(packed, off, unit);
+                    if (packed > 0 || off == 1) range = dev.ccnc.common.Creta.range(packed, off, unit);
                     String l = "ev card range=" + range + " (Creta 0x26=" + packed + " 0x27=" + off + " unit=" + unit + ")";
                     if (!l.equals(lastEvLog)) { lastEvLog = l; android.util.Log.i("ccncHome", l); }
                 }
@@ -1659,18 +1713,46 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             names[i + 1] = all.get(i).name;
         }
         int checked = java.util.Arrays.asList(ids).indexOf(Theme.savedId(this));
-        new AlertDialog.Builder(this, Theme.current.light ? AlertDialog.THEME_HOLO_LIGHT : AlertDialog.THEME_HOLO_DARK)
-                .setTitle("Theme")
-                .setSingleChoiceItems(names, checked, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
+        new dev.ccnc.common.Popup(this, "Theme", null).options(names, checked, new dev.ccnc.common.Popup.Pick() {
+                    @Override public void onPick(int which) {
                         boolean other = !ids[which].equals(Theme.savedId(HomeActivity.this));
                         Theme.choose(HomeActivity.this, ids[which]);
-                        if (other) dev.ccnc.common.ThemeVideoPrompt.follow(HomeActivity.this, ids[which]);
+                        if (other) { dev.ccnc.common.ThemeVideoPrompt.follow(HomeActivity.this, ids[which]); offerVideoRestart(); }
                         refreshTheme();
-                        d.dismiss();
                         openThemePage(ids[which]);
                     }
                 }).show();
+    }
+
+    /**
+     * The picked theme's start-up video goes in (or ccNC's comes back) without NEMESIS's countdown: once it's done,
+     * ccNC asks about the restart here if Home is in front (else Setup does when it's next left or opened).
+     */
+    private void offerVideoRestart() {
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() { @Override public void run() {
+            long now = android.os.SystemClock.uptimeMillis(), start = now + 5000, until = now + 15 * 60 * 1000L;
+            while (!ThemeVideo.busy() && android.os.SystemClock.uptimeMillis() < start) android.os.SystemClock.sleep(250);
+            while (ThemeVideo.busy() && android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(1000);
+            if (!ThemeVideo.offer(app)) return;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                if (!resumed || isFinishing()) return;
+                try {
+                    new dev.ccnc.common.Popup(HomeActivity.this, "Start-up Video Changed",
+                            "Restart now to see it the next time you start the car, or it changes at the next restart.")
+                            .buttons(new String[]{"Later", "Restart Now"}, new dev.ccnc.common.Popup.Pick() {
+                                @Override public void onPick(int i) {
+                                    ThemeVideo.asked(app);
+                                    if (i != 1) return;
+                                    new Thread(new Runnable() { @Override public void run() {
+                                        String r = dev.ccnc.common.SystemChanges.restart();
+                                        android.util.Log.w("ccncThemeVideo", "restart didn't happen: " + r);
+                                    } }, "ccncRestart").start();
+                                }
+                            }).show();
+                } catch (Throwable t) { /* gone: Setup offers it */ }
+            } });
+        } }, "ccncThemeVideoOffer").start();
     }
 
     /** A theme with its own font or start-up video: Setup's Theme Settings tab, with a choice for each. */
@@ -1713,7 +1795,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         root.setTag(R_ACCENT, Theme.accentOverride);
         Theme.current = t;
         root.setTag(t);
-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(t.bg[0]));
+        if (getWindow().getDecorView().getBackground() != null)   // none once Background covers the window (Backdrop.Cover)
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(t.bg[0]));
         styleEditChrome();
         invalidateAll(root);
     }
@@ -1731,6 +1814,31 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) invalidateAll(g.getChildAt(i));
         }
+    }
+
+    /** Valet on: the valet face covers Home (edit mode closed first); off: it goes. */
+    private void showValet(Valet.Mode m) {
+        if (m == Valet.Mode.OFF) {
+            if (valetView != null) {
+                root.removeView(valetView);
+                valetView = null;
+                if (resumed) intro.resume();   // a Restart / What's New held back while valet was on
+            }
+            return;
+        }
+        if (editing) exitEditMode();
+        intro.hide();   // Restart Now must not be reachable in valet mode
+        if (valetView == null) {
+            // A finger already down on Home would finish its tap there: end that touch first.
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            valetView = new ValetView(this, bold, regular);
+            root.addView(valetView, new FrameLayout.LayoutParams(-1, -1));
+        }
+        valetView.bringToFront();
+        valetView.setMode(m);
     }
 
     private void launch(Intent i, String what) {

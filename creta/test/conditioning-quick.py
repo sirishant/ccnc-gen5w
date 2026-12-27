@@ -28,7 +28,16 @@ class QuickTest {
     static int writes;
     static class HmgApi {
         static HmgApi connect(){return new HmgApi();}
-        Map<String,String> vehicle(String... names){return values;}
+        static class HmgApiException extends java.io.IOException {
+            HmgApiException(String message){super(message);}
+        }
+        static int misses, reads;
+        static String error = "the vehicle service isn't running (yet)";
+        Map<String,String> vehicle(String... names) throws HmgApiException {
+            reads++;
+            if (misses > 0) { misses--; throw new HmgApiException(error); }
+            return values;
+        }
         String command(String cmd,String action) throws Exception {
             if ("status".equals(action)) return owner;
             writes++;
@@ -50,7 +59,21 @@ class QuickTest {
         assert !explanation(expect).isEmpty();
     }
     public static void main(String[] args) throws Exception {
+        HmgApi.misses = 2;
         read(null,null,-1);
+        assert HmgApi.reads == 3 && writes == 0;
+        HmgApi.misses = 3;
+        try { read("0","off",0); throw new AssertionError(); }
+        catch (HmgApi.HmgApiException expected) { assert HmgApi.reads == 6 && writes == 0; }
+        HmgApi.error = "unavailable";
+        HmgApi.misses = 1;
+        try { read("0","off",0); throw new AssertionError(); }
+        catch (HmgApi.HmgApiException expected) { assert HmgApi.reads == 7 && writes == 0; }
+        HmgApi.error = "the vehicle service isn't running (yet)";
+        HmgApi.misses = 1;
+        String[] why = new String[1];
+        assert voice(why, "ev.condition_on") == null;
+        assert HmgApi.reads == 8 && writes == 0;
         read("0","active",1);
         read("1","active",2);
         read("1","stopping",3);

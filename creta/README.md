@@ -1,5 +1,9 @@
 # ccNC for Gen5W, Creta fork (HMG-API 2.0)
 
+## Quick Control review
+
+This source branch defers the battery capability read until Quick Control opens. It shares an in-flight request, preserves the last known answer on failure and retries only status reads while the vehicle service starts. Commands are never replayed. Existing Park checks remain. Run `python3 creta/test/quick-battery.py` and `python3 creta/test/conditioning-quick.py` with JDK 17. The tests simulate the service. Check opening, saved widgets, Add Widgets and cancellation in a parked session. These changes are independent of the protocol experiment.
+
 ## 2.1.2-creta.1
 
 This build pairs the [ccNC v2.1.2 sources](https://github.com/JacobPantuso/ccnc-gen5w/tree/d2c5c81e70b60d51846035b7be7c79ee2b239434) with the [Creta HMG-API alpha.24 fork](https://github.com/sirishant/HMG-API/tree/creta/2.0). The branch includes the energy history and trip graph, EV and PHEV screens, updated call handling and two experimental parked features. Only the SU2IEV 260902 configuration has been simulated.

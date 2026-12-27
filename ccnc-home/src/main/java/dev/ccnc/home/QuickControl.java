@@ -54,7 +54,6 @@ final class QuickControl {
         sInstance = new QuickControl(c.getApplicationContext());
         sInstance.addPanelWindow();
         sInstance.addStrip();
-        QuickBattery.check(sInstance.ctx);   // whether "Add Widgets" lists Battery Conditioning (EVs that can start it)
     }
 
     /** "Add Widgets" lists it: Battery Conditioning only on a car whose Setup has its tab and can start it. */
@@ -408,7 +407,8 @@ final class QuickControl {
                 climate.start();
             }
             if (used(W_AMBIENT)) startAmbient();
-            if (used(W_BATTERY)) startBattery(); else QuickBattery.check(ctx);
+            // Setup may still be waiting for the car at Home startup. Ask only on panel open.
+            if (used(W_BATTERY)) startBattery(); else QuickBattery.check(ctx, this);
         }
 
         private void startBattery() {

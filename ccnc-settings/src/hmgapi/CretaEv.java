@@ -34,7 +34,17 @@ final class CretaEv {
     /** Quick Control polling is read-only. Missing readings never mean the pack is idle. */
     static void status(android.os.Bundle out, boolean check, boolean temp) throws Exception {
         HmgApi h = HmgApi.connect();
-        Map<String,String> live = temp ? h.vehicle(MODE, ACTIVE, STATE, TEMP) : h.vehicle(MODE, ACTIVE, STATE);
+        Map<String,String> live;
+        // Only retry a read, never a voice command that changes the car.
+        for (int attempt=0;;attempt++) {
+            try {
+                live = temp ? h.vehicle(MODE, ACTIVE, STATE, TEMP) : h.vehicle(MODE, ACTIVE, STATE);
+                break;
+            } catch (HmgApi.HmgApiException pending) {
+                if (attempt >= 2 || !String.valueOf(pending.getMessage()).contains("isn't running")) throw pending;
+                Thread.sleep(350L*(attempt+1));
+            }
+        }
         String mode = live.get(MODE), active = live.get(ACTIVE), state = live.get(STATE);
         if (check && ("1".equals(mode) || "2".equals(mode))) out.putBoolean("offered", true);
         if ("stopping".equals(state)) out.putInt("state", 3);

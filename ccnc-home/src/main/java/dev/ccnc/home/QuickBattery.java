@@ -55,15 +55,26 @@ final class QuickBattery {
     /** Whether "Add Widgets" lists it: the last answer to Setup's check (none yet: not offered). */
     static boolean offered(Context c) { return HomePrefs.shared(c).getBoolean(OFFERED, false); }
 
-    /** Asks Setup whether this car offers it (Home start-up and each panel opening), off the UI thread. */
-    static void check(final Context c) {
-        worker().post(new Runnable() { @Override public void run() {
-            Bundle b = ask(c.getApplicationContext(), "ev.condition_status", true, false, ANSWER_MS);
-            if (b == null || !b.containsKey("offered")) return;   // no answer: keep the last one
-            boolean o = b.getBoolean("offered");
-            if (o != offered(c)) Log.i(TAG, "battery conditioning widget " + (o ? "offered" : "not offered"));
-            HomePrefs.shared(c).edit().putBoolean(OFFERED, o).apply();
-        } });
+    private static final java.util.concurrent.atomic.AtomicBoolean checking = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** The Add Widgets list can already be open when a cold Setup finally answers. */
+    static void check(final Context c, final android.view.View panel) {
+        if (!checking.compareAndSet(false, true)) return;
+        if (!worker().post(new Runnable() { @Override public void run() {
+            try {
+                Bundle b = ask(c.getApplicationContext(), "ev.condition_status", true, false, ANSWER_MS);
+                if (remember(c, b)) panel.postInvalidate();
+            } finally { checking.set(false); }
+        } })) checking.set(false);
+    }
+
+    private static boolean remember(Context c, Bundle b) {
+        if (b == null || b.getInt("code") != DONE || !b.containsKey("offered")) return false;
+        boolean value = b.getBoolean("offered");
+        if (value == offered(c)) return false;
+        HomePrefs.shared(c).edit().putBoolean(OFFERED, value).apply();
+        Log.i(TAG, "battery conditioning widget " + (value ? "offered" : "not offered"));
+        return true;
     }
 
     void start() {
@@ -107,7 +118,7 @@ final class QuickBattery {
         int s = b.getInt("state", OFF);
         state = s;
         celsius = b.containsKey("celsius") ? b.getInt("celsius") : UNKNOWN_C;
-        if (full && b.containsKey("offered")) HomePrefs.shared(ctx).edit().putBoolean(OFFERED, b.getBoolean("offered")).apply();
+        if (full) remember(ctx, b);
         synchronized (this) {
             int h = hold;
             if (h >= 0 && (s == STOPPING || h == STOPPING && s == OFF || s == h || h == QUEUED && s == ACTIVE || SystemClock.elapsedRealtime() > holdUntil)) hold = -1;

@@ -56,7 +56,7 @@ public final class StartupProfile extends BroadcastReceiver {
         TripHistory.power(c, i);
         // Creta fork, HMG-API mod: the volume bar runs from boot (and after any start signal), not only once Home's screen
         // was opened: the mod's system_server hook leaves the stock strip on whenever the bar isn't running.
-        if (dev.ccnc.common.Backend.hmgapi()) try { c.startService(new Intent(c, VolumeOsdService.class)); } catch (Throwable t) { }
+        VolumeOsdService.ensureStarted(c);
         if (dev.ccnc.common.WelcomeVideo.ACTION.equals(a)) {
             String s = dev.ccnc.common.WelcomeVideo.note(i);
             if (s != null) StartupDiary.note(c, s);

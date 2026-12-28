@@ -3,6 +3,7 @@ package dev.ccnc.settings.sections;
 import android.content.Context;
 import android.util.Log;
 
+import dev.ccnc.common.Charge;
 import dev.ccnc.common.ChargeLight;
 import dev.ccnc.settings.api.Category;
 import dev.ccnc.settings.api.Fn;
@@ -37,7 +38,7 @@ public final class EvSection extends Section {
     @Override public void prepare(Context x) { VehicleSectionUsm.ev(x).prepare(); ChargeLight.find(x); }
 
     @Override public void build(Category c) {
-        if (dev.ccnc.common.Backend.hmgapi() && !dev.ccnc.settings.api.Demo.on() && CretaEv.build(c)) return;
+        if (!dev.ccnc.settings.api.Demo.on()) { CretaEv.build(c); return; }
         if (buildFromStockTable(c)) return;
         // The EV3 settings table did not answer (EV3 not running yet / not an EV): the charge limits read only, from
         // HEVManager. No stock screen is opened; the full menus appear once the table is readable.
@@ -144,7 +145,7 @@ public final class EvSection extends Section {
                     }
                     row(u, p, n);
                 }
-                if (which == 0) chargeLight(p);
+                if (which == 0) { chargeScreen(p); chargeLight(p); }
                 if (which == 2 && utility != null)
                     EvUtility.row(p, utility);
             } });
@@ -152,6 +153,15 @@ public final class EvSection extends Section {
         }
         Log.i(TAG, "ev: " + tabs + " tabs, " + items.size() + " settings from the EV3 table");
         return tabs > 0;
+    }
+
+    /** The car-off charging screen (ccnc-charge) shows on DC always, on AC only with this on. */
+    static void chargeScreen(Page p) {
+        final Context x = p.context();
+        p.toggle("Show Charging Screen on AC (L1/L2)", "Keeps the display on during AC charging with the car off. Allow parked_ac in HMG-API.",
+                new Fn.Bool() { @Override public boolean get() { return Sys.getInt(x, Charge.SCREEN_AC, 0) == 1; } },
+                new Fn.SetBool() { @Override public void set(boolean on) { if (!Sys.putInt(x, Charge.SCREEN_AC, on ? 1 : 0))
+                    dev.ccnc.common.Notice.warn(x, "Couldn’t save the AC screen setting."); } });
     }
 
     /** ccNC's green ambient light while charging (ccnc-charge's GlowService); only on a car with a green to choose. */
@@ -329,7 +339,7 @@ public final class EvSection extends Section {
     private static final java.util.Map<Integer, Integer> wanted = new java.util.concurrent.ConcurrentHashMap<Integer, Integer>();
     private static int writes;
 
-    static boolean canWriteLimits(Context x) { return dev.ccnc.settings.api.Car.hasMethod(dev.ccnc.settings.api.Car.manager(x, HEV), "setTargetSOCext"); }
+    static boolean canWriteLimits(Context x) { return dev.ccnc.common.Backend.hmgapi(); }
 
     /** The limit the car reports for TARGET_SOC_SLOW / _QUICK, in % (EV3: raw x 0.5, valid 50..100); -1 when not reported. */
     static int limitNow(Context x, int flag) {
@@ -341,13 +351,14 @@ public final class EvSection extends Section {
 
     /** Max. % Charge as EV3 writes it: setTargetSOCext(AC, DC, 255, 255) in 0.5 % units; then read back twice. */
     static boolean writeLimit(final Context x, final VehicleSectionUsm u, final int key, final int flag, final int pct) {
-        final int half = Math.round(pct / 0.5f);
-        int ac = flag == TARGET_SOC_SLOW ? half : 255, dc = flag == TARGET_SOC_QUICK ? half : 255;
-        boolean ok = dev.ccnc.settings.api.Car.invoke(dev.ccnc.settings.api.Car.manager(x, HEV), "setTargetSOCext",
-                new Class<?>[] { int.class, int.class, int.class, int.class }, ac, dc, 255, 255);
-        String which = flag == TARGET_SOC_QUICK ? "DC" : "AC";
-        Log.i(TAG, "ev: charge limit " + which + " -> " + pct + "%: setTargetSOCext(" + ac + ", " + dc + ", 255, 255) " + (ok ? "sent" : "failed"));
-        if (!ok) { dev.ccnc.common.Notice.warn(x, "Couldn't change the charge limit."); return false; }
+        if (flag != TARGET_SOC_QUICK && flag != TARGET_SOC_SLOW) return false;
+        final String which = flag == TARGET_SOC_QUICK ? "dc" : "ac";
+        try {
+            if (!hmgapi.client.HmgApi.connect().command("charge_target", which, String.valueOf(pct)).startsWith("ok ")) return false;
+        } catch (Exception e) {
+            Log.w(TAG, "Charge limit via HMG-API: " + e);
+            return false;
+        }
         final int n = ++writes;
         wanted.put(flag, n);
         u.local(key, pct);

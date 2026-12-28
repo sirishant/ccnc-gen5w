@@ -23,7 +23,7 @@ for app in ('home','navi','climate','settings'):
 climate = root/'ccnc-climate'
 source = next((climate/'src/main/java').rglob('VoiceReceiver.java')).read_text()
 body = source[source.index('    private static synchronized Reply creta('):source.index('    private static Reply handle(')]
-body = body.replace('android.os.SystemClock.uptimeMillis()', 'ticks()').replace('Thread.sleep(80);','').replace('dev.ccnc.common.VoiceVehicle.parked()', 'parked')
+body = body.replace('android.os.SystemClock.uptimeMillis()', 'ticks()').replace('Thread.sleep(80);','')
 harness = '''
 package dev.ccnc.climate;
 import dev.ccnc.common.TempRange;
@@ -31,8 +31,9 @@ class TestVoice {
   static final int UNAVAILABLE=2, DONE=1, FAILED=0;
   static int ts, taps;
   static Float number;
-  static boolean losePark, wrongDirection;
-  static boolean parked=true, enabled=true, allowed=true, echo=true;
+  static Reply handle(Context c, Intent i){throw new AssertionError("unexpected automation");}
+  static boolean disableControl, wrongDirection;
+  static boolean enabled=true, allowed=true, echo=true;
   static long ticks(){return ts+=75;}
   static Climate.State state = new Climate.State();
   static class Context {
@@ -64,7 +65,7 @@ class TestVoice {
   boolean press(int cmd,int val) {
     if (!Thread.holdsLock(liveSource)) throw new AssertionError("source not held");
     taps++;
-    if (losePark) parked=false;
+    if (disableControl) enabled=false;
     if (echo) switch(cmd) {
       case 9: state.ac=val==1; break;
       case 4: state.blower+=((val==1) != wrongDirection) ? 1:-1; break;
@@ -86,27 +87,22 @@ class TestVoice {
     check("climate.ac",2,0);
     allowed=true; enabled=false;
     check("climate.ac",2,0);
-    enabled=true; parked=false;
-    check("climate.ac",2,0);
-    parked=true;
+    enabled=true;
     check("climate.ac",1,1);
     check("climate.fan_up",1,1);
     state.blower=4; number=1f;
     check("climate.fan_up",1,3);
     if(state.blower!=1) throw new AssertionError("absolute fan");
     check("climate.fan_up",1,0);
-    parked=false;
-    check("climate.fan_up",2,0);
-    parked=true;
     number=8f;
     check("climate.fan_up",1,7);
     for(float n:new float[]{Float.NaN,0f,1.5f,9f}){
       number=n;
       check("climate.fan_up",2,0);
     }
-    number=1f; losePark=true;
+    number=1f; disableControl=true;
     check("climate.fan_up",2,1);
-    losePark=false; parked=true; wrongDirection=true;
+    disableControl=false; enabled=true; wrongDirection=true;
     check("climate.fan_up",0,1);
     wrongDirection=false; echo=false;
     check("climate.fan_up",0,1);
@@ -116,7 +112,7 @@ class TestVoice {
     check("climate.defrost",2,0);
     echo=false;
     check("climate.cooler",0,1);
-    System.out.println("Park, capability, preference, AC, relative and absolute fan, temperature and failed readback checks passed");
+    System.out.println("capability, preference, AC, relative and absolute fan, temperature and failed readback checks passed");
   }
 ''' + body + '}'
 with TemporaryDirectory() as t:
@@ -126,7 +122,7 @@ with TemporaryDirectory() as t:
     subprocess.run(['javac','-cp',cp,'-d',t,str(src)],check=True)
     subprocess.run(['java','-cp',t+':'+cp,'dev.ccnc.climate.TestVoice'],check=True)
 
-# Compile the actual HMG-API code against synthetic telemetry. Exercise loss of Park,
+# Compile the actual HMG-API code against synthetic telemetry. Exercise non-P operation,
 # ownership checks, consent rejection and explicit control of which command goes out.
 ev = (root/'ccnc-settings/src/hmgapi/CretaEv.java').read_text()
 ev = ev[ev.index('    private static final String AC'):ev.index('    private final HmgApi')] + ev[ev.index('    static String voice('):ev.index('    static boolean build(')]
@@ -136,7 +132,7 @@ package hmgapi.client;
 import java.util.*;
 public class HmgApi {
     public static String park="1", active="0", owner="ccnc-creta";
-    public static boolean allow=true, losePark;
+    public static boolean allow=true;
     public static int sent;
     public static HmgApi connect(){return new HmgApi();}
     public Map<String,String> vehicle(String... names) {
@@ -149,10 +145,8 @@ public class HmgApi {
     public String command(String key,String... args) {
         if ("status".equals(args[0])) return "ok ("+owner+")";
         if ("owner_change".equals(args[0])) {
-            if(losePark) park="0";
             return allow ? "ok owner_change release":"refused";
         }
-        if (!"conditioning".equals(key) && !"1".equals(park)) throw new AssertionError("not parked");
         sent++;
         if ("color".equals(args[0]) && !"ffaa00".equals(args[1])) throw new AssertionError("hex");
         if ("color".equals(args[0]) && colorReply!=null) return colorReply;
@@ -172,7 +166,7 @@ class Commands {
         HmgApi.park="0";
         assert voice(null, "ev.condition_on")!=null;
         HmgApi.sent=0;
-        assert !VoiceVehicle.ambient(0xffffaa00);
+        assert VoiceVehicle.ambient(0xffffaa00); HmgApi.sent=0;
         HmgApi.park="1";
         HmgApi.owner="other-mod";
         assert voice(null, "ev.condition_off")==null;
@@ -183,11 +177,6 @@ class Commands {
         HmgApi.allow=false;
         assert !VoiceVehicle.ambient(0xffffaa00);
         HmgApi.allow=true;
-        HmgApi.losePark=true;
-        assert !VoiceVehicle.ambient(0xffffaa00);
-        assert HmgApi.sent==0;
-        HmgApi.losePark=false;
-        HmgApi.park="1";
         HmgApi.owner="ccnc-creta";
         assert VoiceVehicle.ambient(0xffffaa00);
         assert voice(null, "ev.condition_on")!=null;
@@ -204,7 +193,7 @@ class Commands {
         }
         HmgApi.allow=false;
         assert voice(null, "ev.condition_on")==null;
-        System.out.println("Ambient, conditioning, ownership, consent and lost Park checks passed");
+        System.out.println("Ambient, conditioning, ownership, consent and non-P checks passed");
     }
 }
 '''

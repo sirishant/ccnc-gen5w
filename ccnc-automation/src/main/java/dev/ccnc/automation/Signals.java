@@ -15,6 +15,7 @@ import dev.ccnc.common.QuickCar;
  *   READY         com.hkmc.hev.HEVManager.getHEVStatus(HEVFlag.EV_RDY)        (ccNC Setup's battery conditioning)
  *   charging      getHEVStatus(0x28 fast) or (0x1c standard) above 0         (ccNC EV's EvData.charging)
  *   projection    ModeManager.getAvailableMediaModes(): 0x73 CarPlay, 0x74 Android Auto (dev.ccnc.common.CarMedia)
+ *   seatbelts     paired HMG-API vehicle readings with ignition checked last
  *   day / night   dev.ccnc.common.DayNight (the theme's)
  * Off the car (emulator) each reading is a demo value the Demo panel sets. -1 = can't be read. Off the UI thread.
  */
@@ -26,7 +27,8 @@ final class Signals {
 
     /** Demo values (emulator only). */
     static volatile int demoParked = 1, demoReady = 0, demoCharging = 0, demoCarPlay = 0, demoAa = 0, demoNight = 0,
-            demoSoc = 60, demoRange = 250, demoCall = 0, demoSource = 0x2;
+            demoSoc = 60, demoRange = 250, demoCall = 0, demoSource = 0x2,
+            demoDriverBelt = 0, demoPassengerBelt = 0;
 
     /** The car shows distances in miles (its TRIP_UNIT, read with the range). */
     static volatile boolean miles;
@@ -131,6 +133,16 @@ final class Signals {
             return m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION
                     || m == android.media.AudioManager.MODE_RINGTONE ? 1 : 0;
         } catch (Throwable t) { return UNKNOWN; }
+    }
+
+    static Belt.Sample belts(Context c) {
+        if (!onCar(c)) return new Belt.Sample(demoDriverBelt, demoPassengerBelt, 1);
+        return BeltSource.read();
+    }
+
+    static int belt(Context c, boolean driver) {
+        Belt.Sample b = belts(c);
+        return driver ? b.driver : b.passenger;
     }
 
     /** The car's audio source (FM2 counts as FM), or -1. */

@@ -1,3 +1,5 @@
+> **[Creta Electric India · 2.1.2-creta.6](CRETA-260902.md)** · SU2IEV 260902 source snapshot, 28 December 2026. The general project documentation follows.
+
 > **Creta Electric India, HMG-API 2.0** — See the [source port and test status](creta/README.md) for SU2IEV 260902. The original project documentation follows.
 
 <div align="center">

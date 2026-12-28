@@ -2,27 +2,53 @@ package dev.ccnc.common;
 
 import java.util.Locale;
 
-/** One reading of a DC charge, and how {@link ChargePage} writes it. No Android here: ccnc-charge/test/ChargeTest.java runs it. */
+/** One reading of a charge, and how {@link ChargePage} writes it. No Android here: ccnc-charge/test/ChargeTest.java runs it. */
 public final class Charge {
     public static final int NONE = -1;
+    /** Settings.System: 1 = the car-off charging screen shows on AC too (bin/chargescreen.sh reads it); nothing = DC only. */
+    public static final String SCREEN_AC = "ccnc_charge_screen_ac";
 
     /** Percent, limit in percent, minutes left, range in the car's unit; NONE = not known, and then not shown. */
     public int soc = NONE, limit = NONE, minutes = NONE, range = NONE;
+    public int rawSoc = NONE, capacityWh = NONE;
     public boolean miles;
+    public String[] route;
     /** Charging power in kW, or 0 while it isn't known. */
     public float kw;
 
     /** Battery level and limit come in half percents; the half is dropped as in the cluster. Above 200 = not reported. */
     public static int percent(int raw) { return raw >= 0 && raw <= 200 ? raw / 2 : NONE; }
 
-    /** 0 is what the car keeps while it doesn't report a limit; at 100 there's nothing to mark. */
-    public static int limit(int raw) { int p = percent(raw); return p > 0 && p < 100 ? p : NONE; }
+    /** Zero is unreported. Keep a confirmed 100% for the timer even though it needs no bar tick. */
+    public static int limit(int raw) { int p = percent(raw); return p > 0 ? p : NONE; }
+
+    /** Use the car timer at a matching target. Otherwise extrapolate only the
+     * next ten minutes and ten points from observed battery-side power. Never
+     * use a station rating or the planned duration as a live countdown. */
+    public int departureMinutes(int goal) {
+        if (soc < 0 || goal <= soc || goal > limit || limit > 100) return NONE;
+        if (goal == limit && minutes > 0) return minutes;
+        if (percent(rawSoc) != soc || capacityWh <= 0 || !(kw > 0 && kw < 400)) return NONE;
+        int steps = 2 * goal - rawSoc;
+        if (steps > 20) return NONE;
+        double estimate = (steps / 200.0) * capacityWh * 60 / (kw * 1000.0);
+        if (estimate > 10 || (minutes > 0 && estimate > minutes)) return NONE;
+        return (int) Math.ceil(estimate);
+    }
 
     /** 0 and 0xffff aren't times, and over 100 hours isn't one either. */
     public static int minutes(int raw) { return raw > 0 && raw <= 6000 ? raw : NONE; }
 
     /** The service sets the range to 0 at switch-off and takes no new one until IGN1 or IG3 is on. */
     public static int range(int electric, int total) { return electric > 0 && electric <= 1022 ? electric : total > 0 && total <= 1022 ? total : NONE; }
+
+    /** The car's own AC power (OBC_ACPWRDIS, 0.1 kW; 13 at a 1.3 kW socket, 2026-12-27), or 0. AC tops out near 22 kW; 255 and up = not reported. */
+    public static float acPower(int raw) { return raw > 0 && raw <= 250 ? raw / 10f : 0; }
+
+    /** SU2IEV Gen 0 reports whole Wh. Ignore absent frames and keep the last good sample. */
+    public static int cretaCapacityWh(int raw, int last) {
+        return raw >= 30000 && raw <= 60000 ? raw : last;
+    }
 
     public static String time(int m, boolean ko) {
         int h = m / 60; m %= 60;
@@ -33,8 +59,8 @@ public final class Charge {
     public static String power(float kw) { return String.format(Locale.US, kw < 10 ? "%.1f kW" : "%.0f kW", kw); }
 
     /**
-     * Charging power from how fast the battery level climbs, as ccNC EV's Charging Now works it out: no power reading
-     * of the car's is known. Known after two whole half-percent steps over a minute or more; gone when the steps stop.
+     * Charging power from how fast the battery level climbs, as ccNC EV's Charging Now works it out: for DC, where no
+     * power reading of the car's is known, and AC without {@link #acPower}. Known after two whole half-percent steps over a minute or more; gone when the steps stop.
      */
     public static final class Power {
         private static final long WINDOW = 5 * 60000L, STALE = 3 * 60000L;

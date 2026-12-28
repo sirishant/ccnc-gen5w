@@ -5,8 +5,8 @@ import subprocess
 
 root = Path(__file__).resolve().parents[2]
 s = (root / 'ccnc-settings/src/hmgapi/CretaEv.java').read_text()
-assert 'if (!STATE.equals(reading) && !"1".equals(api.vehicle("gear.park").get("gear.park")))' in s
-assert s.count('vehicle("gear.park")') == 1
+assert "gear.park" not in s
+assert "gear.park" not in (root / "ccnc-settings/src/hmgapi/CretaAmbient.java").read_text()
 body = s[s.index('    private static final String AC'):s.index('    private static final String EV')]
 body += s[s.index('    static void status('):s.index('    static boolean build(')]
 receiver = next((root / 'ccnc-settings/src/main').rglob('VoiceReceiver.java')).read_text()
@@ -103,4 +103,4 @@ with TemporaryDirectory() as t:
     path.write_text(test)
     subprocess.run(['javac','-d',t,str(path)],check=True)
     subprocess.run(['java','-ea','-cp',t,'QuickTest'],check=True)
-print('PASS Quick Battery status, non-P sessions, parked settings, ownership, approval and warm-pack refusals')
+print('PASS Quick Battery status, non-P sessions, settings, ownership, approval and warm-pack refusals')

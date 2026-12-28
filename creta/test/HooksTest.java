@@ -37,17 +37,14 @@ public final class HooksTest {
         }
         check("call window fingerprint and fallback combinations", true, true);
         Object[] aaNotice = {2, "device"};
-        check("startup timed media-off banner", true, Logic.startupBanner(false, new Object[0], 15000));
-        check("never intercept panel enable", false, Logic.startupBanner(false, new Object[]{true}, 15000));
-        check("startup AA connection banner", true, Logic.startupBanner(true, aaNotice, 59999));
-        check("startup AA with no name", true, Logic.startupBanner(true, new Object[]{2, null}, 10000));
+        check("startup AA connection banner", true, Logic.startupConnection(aaNotice, 59999));
+        check("startup AA with no name", true, Logic.startupConnection(new Object[]{2, null}, 10000));
         for (int type : new int[]{0, 1, 3, 4}) {
-            check("other connection type " + type, false, Logic.startupBanner(true, new Object[]{type, "device"}, 9000));
+            check("other connection type " + type, false, Logic.startupConnection(new Object[]{type, "device"}, 9000));
         }
-        check("unexpected banner data", false, Logic.startupBanner(true, new Object[]{2, 3}, 1));
-        check("invalid clock", false, Logic.startupBanner(false, new Object[0], -1));
-        check("late media-off stays stock", false, Logic.startupBanner(false, new Object[0], 60000));
-        check("late AA stays stock", false, Logic.startupBanner(true, aaNotice, 60000));
+        check("unexpected banner data", false, Logic.startupConnection(new Object[]{2, 3}, 1));
+        check("invalid clock", false, Logic.startupConnection(aaNotice, -1));
+        check("late AA stays stock", false, Logic.startupConnection(aaNotice, 60000));
         Object rootView = new Object();
         check("stock chooser", true, Logic.chooserWindow(rootView, rootView, 2033, "ConsentScreen", 0xa20));
         check("other root", false, Logic.chooserWindow(rootView, new Object(), 2033, "ConsentScreen", 0xa20));

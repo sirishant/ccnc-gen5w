@@ -110,8 +110,7 @@ public final class ConditioningService extends Service {
                 return;
             }
             if (now - startedAt >= MAX_MS) { end("an hour passed"); return; }
-            boolean ok = call("setBattCondRouteDis", ROUTE_KM);   // the keep-alive: route values only
-            ok &= call("setBattCondRemainTime", ROUTE_MIN);
+            boolean ok = control("route", String.valueOf(ROUTE_KM), String.valueOf(ROUTE_MIN));
             failed = ok ? 0 : failed + 1;
             if (failed >= 3) { refused(); return; }
             io.postDelayed(this, KEEP_MS);
@@ -136,17 +135,15 @@ public final class ConditioningService extends Service {
         dev.ccnc.common.Notice.warn(this, "The car didn't accept the request.");
     }
 
-    /** As the navigation sends it: distance, time, a short gap, then the station event. False when any call failed. */
     private boolean send(int km, int min, int a, int b) {
-        boolean ok = call("setBattCondRouteDis", km);
-        ok &= call("setBattCondRemainTime", min);
-        SystemClock.sleep(10);
-        ok &= Car.invoke(hev(this), "setBattCondEvStation", new Class<?>[]{int.class, int.class}, a, b);
-        SystemClock.sleep(130);
-        return ok;
+        return a == 0 ? control("stop") : control("start", String.valueOf(km), String.valueOf(min));
     }
 
-    private boolean call(String m, int v) { return Car.invoke(hev(this), m, new Class<?>[]{int.class}, v); }
+    private boolean control(String... args) {
+        if (Demo.on()) return true;
+        try { return hmgapi.client.HmgApi.connect().command("conditioning", args).startsWith("ok "); }
+        catch (Exception e) { Log.w(TAG, "Conditioning via HMG-API: " + e); return false; }
+    }
 
     /** How long the car gets to confirm: the US EV6 (wp_daudioplus_cvev_us) has been seen to take up to 5 minutes. */
     static long activationMs() {
@@ -155,9 +152,7 @@ public final class ConditioningService extends Service {
 
     /** This unit's framework has the three calls a start needs (another firmware might not). */
     public static boolean supported(Context c) {
-        Object h = hev(c);
-        return h != null && Car.hasMethod(h, "setBattCondRouteDis") && Car.hasMethod(h, "setBattCondRemainTime")
-                && Car.hasMethod(h, "setBattCondEvStation");
+        return Demo.on() || dev.ccnc.common.Backend.hmgapi();
     }
 
     private static Object hev(Context c) { return Car.manager(c, "com.hkmc.hev.HEVManager"); }

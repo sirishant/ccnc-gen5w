@@ -23,6 +23,28 @@ public final class MainActivity extends Activity implements EvView.Actions {
     private EvData data;
     private ChargeSession session;
     private boolean front;
+    private boolean readingPlan;
+    private void loadPlan(final EvData.Snapshot s) {
+        if (readingPlan) return;
+        readingPlan = true;
+        new android.os.AsyncTask<Void, Void, String[]>() {
+            @Override protected String[] doInBackground(Void... skip) {
+                try {
+                    Bundle b = new Bundle();
+                    b.putInt("soc", s.soc);
+                    b.putInt("limit", s.targetQuick);
+                    b.putBoolean("dc", s.fast > 0 && s.charging());
+                    b.putBoolean("miles", !s.km());
+                    Bundle out = getContentResolver().call(android.net.Uri.parse("content://dev.ccnc.charge.route"), "read", null, b);
+                    return out == null ? null : out.getStringArray("itinerary");
+                } catch (RuntimeException unavailable) { return null; }
+            }
+            @Override protected void onPostExecute(String[] lines) {
+                readingPlan = false;
+                if (front && current == s) view.setRoute(lines);
+            }
+        }.execute();
+    }
     private EvView view;
     private final Handler handler = new Handler();
     private boolean demo;
@@ -44,8 +66,10 @@ public final class MainActivity extends Activity implements EvView.Actions {
                 else { s = data.snapshot(); session.update(s); }
                 if (wantDepart != null) s.depart = wantDepart;
                 if (wantOffPeak != null) s.offPeak = wantOffPeak;
+                if (s.live && current != null && current.live) s.route = current.route;
                 last = current = s;
                 view.setSnapshot(s);
+                if (!demo && s.live) loadPlan(s);
             }
             phase = (phase + 1) % 3;
             handler.postDelayed(this, 1000);
@@ -82,7 +106,7 @@ public final class MainActivity extends Activity implements EvView.Actions {
 
     @Override protected void onResume() { super.onResume(); front = true; phase = 0; view.resumed(); handler.post(poll); }
 
-    @Override protected void onPause() { front = false; handler.removeCallbacks(poll); super.onPause(); }
+    @Override protected void onPause() { front = false; current = null; handler.removeCallbacks(poll); super.onPause(); }
 
     @Override public void editSchedule(final int row) {
         final boolean off = row == 3;
@@ -97,10 +121,23 @@ public final class MainActivity extends Activity implements EvView.Actions {
      * Shown at once, then checked: the car is asked for the schedules again, and what it reports is what it kept.
      */
     private void send(final boolean off, final int[] v) {
-        if (!demo) {
-            if (!ready()) return;
-            if (!(off ? data.writeOffPeak(v) : data.writeDepart(v))) { dev.ccnc.common.Notice.warn(this, "Couldn't change the schedule."); return; }
-        }
+        if (demo) { confirmSchedule(off, v); return; }
+        if (!ready() || saving) return;
+        saving = true;
+        final int[] copy = v.clone();
+        new Thread(new Runnable() { public void run() {
+            final boolean ok = off ? data.writeOffPeak(copy) : data.writeDepart(copy);
+            handler.post(new Runnable() { public void run() {
+                saving = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (ok) confirmSchedule(off, copy);
+                else dev.ccnc.common.Notice.warn(MainActivity.this, "Schedule not sent. Check HMG-API permissions.");
+            }});
+        }}, "ccnc-ev-schedule").start();
+    }
+
+    private boolean saving;
+    private void confirmSchedule(final boolean off, final int[] v) {
         if (off) wantOffPeak = v; else wantDepart = v;
         refresh();
         if (demo) return;
@@ -118,7 +155,7 @@ public final class MainActivity extends Activity implements EvView.Actions {
     }
 
     private boolean ready() {
-        if (!demo && !Boolean.TRUE.equals(dev.ccnc.common.Gear.inP(this))) { dev.ccnc.common.Notice.warn(this, "Shift to P to change schedules."); return false; }
+        if (Boolean.FALSE.equals(dev.ccnc.common.Gear.inP(this))) { dev.ccnc.common.Notice.warn(this, "Shift to P to change schedules."); return false; }
         if (demo || data.takesSchedule()) return true;
         dev.ccnc.common.Notice.warn(this, "The car isn't ready. Turn it on and try again.");
         return false;

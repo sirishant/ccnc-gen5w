@@ -72,7 +72,16 @@ public final class StockMenu {
             ClassLoader cl = sc.getClassLoader();
             // The stock menu asks SettingsApp.getAppContext() for its context: give it one, as its Application would.
             Class<?> app = cl.loadClass("com.android.settings.SettingsApp");
-            Field inst = app.getDeclaredField("mInstance");
+            Field inst;
+            boolean creta = false;
+            try { inst = app.getDeclaredField("mInstance"); }
+            catch (NoSuchFieldException obfuscated) {
+                // SU2IEV 260902 Settings_W. Verify the singleton type before attaching.
+                inst = app.getDeclaredField("aMl");
+                if (inst.getType() != app || !java.lang.reflect.Modifier.isStatic(inst.getModifiers()))
+                    throw obfuscated;
+                creta = true;
+            }
             inst.setAccessible(true);
             if (inst.get(null) == null) {
                 Object a = app.newInstance();
@@ -86,8 +95,8 @@ public final class StockMenu {
                 });
                 inst.set(null, a);
             }
-            menu = cl.loadClass("com.android.settings.SettingMenu");
-            List<?> list = (List<?>) menu.getMethod("getList").invoke(null);
+            menu = cl.loadClass(creta ? "com.android.settings.a" : "com.android.settings.SettingMenu");
+            List<?> list = (List<?>) menu.getMethod(creta ? "c" : "getList").invoke(null);
             List<Item> out = new ArrayList<Item>();
             for (Object it : list) {
                 String cls = (String) it.getClass().getField("mClassId").get(it);

@@ -21,6 +21,7 @@ final class EvData {
             FAST_CHARGING = 0x28, STD_CHA = 0x1c, ODOMETER = 0x1f, ECO_LEVEL = 0x8, DTE_WARNING = 0x18;
 
     static final class Snapshot {
+        String[] route;
         boolean live;
         int soc = -1, dte = -1, tripUnit = -1, chargeState = -1, remMin = -1, targetSlow = -1, targetQuick = -1,
                 fast = -1, std = -1, odo = -1, eco = -1;
@@ -65,6 +66,8 @@ final class EvData {
         int capWh = -1;
         /** Charging session (ChargeSession): power (kW, NaN = unknown), energy added (Wh) and range added, -1 = unknown. */
         float chargeKw = Float.NaN;
+        /** The car's own AC charging power (kW), 0 = not reported. */
+        float acKw;
         int addedWh = -1, addedDist = -1;
         /** HEVManager.getLastDepartTimeNClimateSet() (28 ints) and getLastEconomicChargeTime() (12 ints), or null. */
         int[] depart, offPeak;
@@ -162,20 +165,22 @@ final class EvData {
     boolean takesSchedule() { return read(VCU_RDY) == 1; }
 
     /** All 28 departure and climate values, in the layout they were read in. */
-    boolean writeDepart(int[] v) { return v.length == 28 && write("setDepartTimeNClimateSet", v); }
+    boolean writeDepart(int[] v) { return v.length == 28 && write("charge_departure", v); }
 
     /** The first 9 of the 12 off-peak values (the service ignores any other length); 4-7 stay 0, as the stock app sends. */
     boolean writeOffPeak(int[] v) {
         if (v == null || v.length < 9) return false;
-        return write("setEconomicChargeTime", new int[]{v[0], v[1], v[2], v[3], 0, 0, 0, 0, v[8]});
+        return write("charge_schedule", new int[]{v[0], v[1], v[2], v[3], 0, 0, 0, 0, v[8]});
     }
 
-    private boolean write(String method, int[] v) {
-        boolean ok = false;
-        try { mgr.getClass().getMethod(method, int[].class).invoke(mgr, new Object[]{v}); ok = true; }
-        catch (Throwable t) { Log.w(TAG, method + ": " + t); }
-        Log.i(TAG, method + " " + java.util.Arrays.toString(v) + (ok ? " sent" : " failed"));
-        return ok;
+    private boolean write(String command, int[] values) {
+        try {
+            String reply = hmgapi.client.HmgApi.connect().command(command, EvFields.encode(values));
+            return reply.startsWith("ok ");
+        } catch (Exception failure) {
+            Log.w(TAG, command + " via HMG-API: " + failure);
+            return false;
+        }
     }
 
     /** Made-up values for the preview mode (no car): a typical evening at 76 %, charging optional. */
@@ -312,6 +317,7 @@ final class EvData {
         Integer d = signed(0x25, 10);
         s.kwDrive = d != null ? d : Float.NaN;
         int b = raw(0x33, 0xffff), cl = raw(0x2a, 0xffff), e10 = at(eco, 10), el = raw(0x24, 0xffff), c2 = at(co2, 2);
+        if (e10 >= 1023) e10 = -1; // unavailable on wake, not 10.23 kW
         int b4 = Math.max(0, b) * 4;
         s.kwClimate = cl < 0 ? Float.NaN : Math.max(0f, (cl + Math.max(0, e10) - b4) / 100f);
         s.kwElec = el < 0 ? Float.NaN : el / 100f;
@@ -333,20 +339,20 @@ final class EvData {
         return f;
     }
 
-    /** BMS_EVENERGYCAPA (EV Routing's Car: 0x35, 2 Wh a step, 38700 = 77.4 kWh); kept once read, -1 outside 1-200 kWh. */
+    /** BMS_EVENERGYCAPA on SU2IEV is already in Wh, as in HMG-API and Kilowatch. */
     private int capWh = -1;
 
     private int capacity() {
         if (capWh > 0) return capWh;
         int v = read(flag("BMS_EVENERGYCAPA", 0x35));
-        if (v >= 500 && v <= 100000) capWh = v * 2;
+        capWh = dev.ccnc.common.Charge.cretaCapacityWh(v, capWh);
         return capWh;
     }
 
     private long probeAt;
     private String probeLast;
 
-    /** Charging power candidates the car may send (scales not known yet): logged while charging for a car test. */
+    /** Charging power candidates the car may send (OBC_ACPWRDIS is 0.1 kW, the others not known yet): logged while charging for a car test. */
     private static final String[] CHARGE_PROBE = {"VCMS_PWRDIS", "OBC_ACPWRDIS", "VCRM_QCKCHRGPWR_CUSTOM",
             "UNIFICATION_CHARGING_CURRENT", "XEV_BATPWRSUM_KWH", "CHARGE_STATE_SOC_PC", "CHARGING_INTEGRATED_REM_TIME",
             "VCMS_CHRGINLETTYP", "OBC_CHRGINLETTYP"};
@@ -401,6 +407,9 @@ final class EvData {
         s.targetQuick = half(read(TARGET_SOC_QUICK));
         s.fast = read(FAST_CHARGING);
         s.std = read(STD_CHA);
+        if (s.fast == 0 && s.std != 1 && read(0x1b) == 1) s.std = 1;  // STD_CHA_120V on 260902
+        int ac = s.std == 1 && s.fast == 0 ? flag("OBC_ACPWRDIS", -1) : -1;
+        if (ac >= 0) s.acKw = dev.ccnc.common.Charge.acPower(read(ac));
         s.eco = read(ECO_LEVEL);
         s.dteSlow = dist(read(0x20));
         s.dteQuick = dist(read(0x21));

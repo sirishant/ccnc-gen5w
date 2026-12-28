@@ -85,10 +85,6 @@ public final class VoiceReceiver extends BroadcastReceiver {
         }
     }
 
-    private static boolean automationOrParked(Intent i) {
-        return "automation".equals(i.getStringExtra("from")) || dev.ccnc.common.VoiceVehicle.parked();
-    }
-
     private static Reply cretaPanel(Context c, Intent i, String cmd, Reply unavailable, Climate.State now)
             throws InterruptedException {
         if (now == null || !now.frontReady || !now.fromVehicle || !liveSource.frontAllowed()) return unavailable;
@@ -112,8 +108,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
                 if (!(level >= 1 && level <= 8 && level == (int) level)) return unavailable;
                 next.blower = (int) level;
                 if (now.blower == next.blower)
-                    return automationOrParked(i)
-                            ? new Reply(DONE, "The fan is already at that speed.") : unavailable;
+                    return new Reply(DONE, "The fan is already at that speed.");
             } else next.blower += cmd.endsWith("_up") ? 1 : -1;
             break;
         case "climate.warmer": case "climate.cooler": case "climate.temp_set":
@@ -134,8 +129,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
         for (int n = 0; n < 12 && android.os.SystemClock.uptimeMillis() < end; n++) {
             FrontPanel.Request req = FrontPanel.change(now, next);
             if (req == null || !liveSource.running() || !liveSource.frontAllowed()
-                    || !c.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("vehicle_control", true)
-                    || !automationOrParked(i)) return unavailable;
+                    || !c.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("vehicle_control", true)) return unavailable;
             if (!liveSource.press(req.control, req.value)) return failed();
             boolean moved = false;
             long wait = android.os.SystemClock.uptimeMillis() + 800;

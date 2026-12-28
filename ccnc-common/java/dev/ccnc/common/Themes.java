@@ -65,9 +65,9 @@ public final class Themes {
             this.border = light ? 0x26203040 : 0x24FFFFFF;
             this.press = light ? 0x1A203040 : 0x26FFFFFF;
             this.divider = light ? 0x20203040 : 0x1FFFFFFF;
-            this.text = light ? 0xFF16212A : 0xFFFFFFFF;
+            this.text = light ? Palette.DAY_TEXT : 0xFFFFFFFF;
             this.subtext = subtext;
-            this.hint = light ? 0xFF7A8691 : 0xFF6E7B87;
+            this.hint = light ? Palette.DAY_HINT : 0xFF6E7B87;
             this.accent = accent;
             this.wallpaper = wallpaper;
         }
@@ -107,7 +107,7 @@ public final class Themes {
             .look(0xFF1C1C1C, 0xFF141414, 0xFFC0C0C0, 0xFF5E5E5E, 0xFFFFFFFF);
     /** Flat #F0F0F0: the stock Gen5W launcher's day background (Launcher_WP3 drawable-hdpi/home_bg), as on the cluster. */
     public static final T DAY = new T("day", "Day (light)", true, new int[]{0xFFF0F0F0, 0xFFF0F0F0, 0xFFF0F0F0, 0xFFF0F0F0},
-            0, 0, 0, 0xD0FFFFFF, 0xFF5B6873, 0xFFE07A3C, null)
+            0, 0, 0, 0xD0FFFFFF, Palette.DAY_SUBTEXT, 0xFFE07A3C, null)
             .look(0xFFF7F9FA, 0, 0xFFE07A3C, 0xFFCDD4DA, 0);
 
     public static final T[] ALL = {NEBULA, STARFIELD, HYUNDAI, MIDNIGHT, GRAPHITE, OCEAN, SUNSET, FOREST, EMBER, MONO, DAY};

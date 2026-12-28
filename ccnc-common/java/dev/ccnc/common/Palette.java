@@ -24,6 +24,8 @@ public final class Palette {
     public static int BORDER = 0x21FFFFFF;
     public static int PRESS = 0x26FFFFFF;
 
+    // Opaque foregrounds shared by Home and every built-in Day surface.
+    public static final int DAY_TEXT = 0xFF101B24, DAY_SUBTEXT = 0xFF384A59, DAY_HINT = 0xFF53616D;
     // Text.
     /** The theme is a light one (Day): dark text, and white monochrome icons drawn dark (Art.ink). */
     public static boolean LIGHT = false;
@@ -54,7 +56,10 @@ public final class Palette {
     }
 
     /** Text or an icon on {@code fill}: near-black on a light fill, white on the rest. */
-    public static int on(int fill) { return lum(fill) > 0.55f ? 0xFF0B1117 : 0xFFFFFFFF; }
+    public static int on(int fill) {
+        if (LIGHT) return fill == ACCENT ? onAccent() : contrastingInk(fill);
+        return lum(fill) > 0.55f ? 0xFF0B1117 : 0xFFFFFFFF;
+    }
 
     /** Wallpaper name (assets/ccnc/wallpaper) for the current theme, or null for the gradient. */
     public static String WALLPAPER;
@@ -76,11 +81,15 @@ public final class Palette {
     public static int onAccent() {
         int c = ACCENT;
         if (lastAccent != c) {
-            double y = .2126 * linear(c >> 16) + .7152 * linear(c >> 8) + .0722 * linear(c);
-            lastInk = (y + .05) * (y + .05) > .0525 ? 0xFF000000 : 0xFFFFFFFF;
+            lastInk = contrastingInk(c);
             lastAccent = c;
         }
         return lastInk;
+    }
+
+    private static int contrastingInk(int c) {
+        double y = .2126 * linear(c >> 16) + .7152 * linear(c >> 8) + .0722 * linear(c);
+        return (y + .05) * (y + .05) > .0525 ? 0xFF000000 : 0xFFFFFFFF;
     }
 
     private static double linear(int component) {

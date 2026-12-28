@@ -2,6 +2,15 @@ package dev.ccnc.settings.sections;
 
 /** Creta 260902 EV3 ssearch.b, type 16. Never send a charge limit through SCONTROL. */
 final class EvPolicy {
+    // Kilowatch offers intermediate limits. Keep ccNC's own list of selectable
+    // values and show the exact value reported by the car as a separate row.
+    static int reported(String raw) {
+        try {
+            double value = Double.parseDouble(raw);
+            return value >= 20 && value <= 100 && value == (int)value ? (int)value : -1;
+        } catch (NumberFormatException | NullPointerException e) { return -1; }
+    }
+
     static int percent(String raw) {
         try {
             double value = Double.parseDouble(raw);

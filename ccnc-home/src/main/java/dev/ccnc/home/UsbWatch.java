@@ -41,7 +41,11 @@ final class UsbWatch {
             String[] top = root.list();
             if (top == null) { Log.w(TAG, "stick not readable"); return; }
             boolean nemesis = false;
-            for (String n : top) nemesis |= UsbKind.nemesis(n);
+            for (String n : top) {
+                // Update drives need no media scan. USB Music can handle any tracks.
+                if (UsbKind.updateDrive(n)) return;
+                nemesis |= UsbKind.nemesis(n);
+            }
             left = 5000;
             String m = UsbKind.message(nemesis, media(root, 0));
             Log.i(TAG, "stick: " + (m == null ? "has media" : m));

@@ -15,6 +15,8 @@ final class UsbKind {
     }
 
     /** A NEMESIS stick or package, or ccNC's own folder, at the stick's top. */
+    static boolean updateDrive(String name) { return "HMGAPI".equalsIgnoreCase(name); }
+
     static boolean nemesis(String name) {
         return name.equals("NEMESIS.data") || name.equals(dev.ccnc.common.FontFiles.FOLDER) || name.endsWith("-nemesis-package.zip");
     }

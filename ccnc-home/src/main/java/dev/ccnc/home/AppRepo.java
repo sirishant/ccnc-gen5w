@@ -40,7 +40,7 @@ final class AppRepo {
         Intent broadcast;
         /** A hidden app, shown greyed with a crossed-out eye after the other apps in edit mode; a tap shows it again. */
         boolean hiddenApp;
-        /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip", "week"); null for an app. */
+        /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip", "week", or another app's widget by its key); null for an app. */
         String widget;
 
         Entry(ComponentName component, String label, Icons.Kind kind, Drawable appIcon) {
@@ -111,10 +111,8 @@ final class AppRepo {
             if (Curated.SKIP.contains(key)) continue;
             // ccNC Plug-in Hybrid is installed on every car but only shown on a PHEV: one whose firmware has the
             // stock PHEV app (com.hkmc.daudio.app.phev2; EV and other firmwares don't carry it).
-            // Creta fork: never on the Creta Electric (an EV). Its firmware does carry the stock PHEV app
-            // (HKMC_TAppPHEV.apk = com.hkmc.daudio.app.phev2, shared firmware), so the stock-app check alone would show it.
             if (PHEV_PKG.equals(pkg) && !installed(STOCK_PHEV_PKG)) continue;
-            // ccNC EV likewise only on an EV: one whose firmware has the stock EV app (EV3). A PHEV, hybrid or
+            // ccNC EV and Dog Mode likewise only on an EV: one whose firmware has the stock EV app (EV3). A PHEV, hybrid or
             // gasoline car doesn't, and showed both EV and Plug-in Hybrid, or an EV app with nothing to show.
             if ((EV_PKG.equals(pkg) || DOG_PKG.equals(pkg)) && !installed(STOCK_EV_PKG)) continue;
             // Only the projection that's connected (both if the mode service can't be read).
@@ -277,6 +275,15 @@ final class AppRepo {
             if (!withHidden && hidden.contains(key)) continue;
             Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + k[0]), k[1], Icons.Kind.APP, null);
             e.widget = k[0];
+            out.add(e);
+        }
+        // other apps' widgets: hidden until added, too
+        Set<String> shown = prefs().getStringSet("shown", Collections.<String>emptySet());
+        for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(ctx, dev.ccnc.common.Extensions.T_WIDGET)) {
+            String key = cardKey(x.key());
+            if (!x.home || !withHidden && (hidden.contains(key) || !shown.contains(key)) || !installed(x.pkg)) continue;
+            Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + x.key()), x.label, Icons.Kind.APP, null);
+            e.widget = x.key();
             out.add(e);
         }
     }

@@ -31,6 +31,7 @@ final class Projection {
             if (ANDROID_AUTO_PKG.equals(pkg)) return androidAuto;
             return true;
         }
+        boolean both() { return known && carplay && androidAuto; }
         boolean none() { return known && !carplay && !androidAuto; }
     }
 
@@ -52,6 +53,24 @@ final class Projection {
         } catch (Throwable t) {
             Log.w(WeatherClient.TAG, "projection: no logo " + pkg + "/" + name, t);
             return null;
+        }
+    }
+
+    // The SU2IEV phone list is in Bluetooth settings. The similarly named
+    // Phone Projection activity configures protocols and split screen.
+    static boolean openDevices(Context ctx) {
+        try {
+            android.content.Intent i = new android.content.Intent("android.bluetooth.DeviceConnectionSettingActivity.action.LAUNCH")
+                    .setClassName("com.android.btsettings", "com.android.settings2.bluetooth.DeviceConnectionSettingActivity")
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            android.content.pm.ResolveInfo target = ctx.getPackageManager().resolveActivity(i, 0);
+            if (target == null || target.activityInfo == null || !target.activityInfo.exported) return false;
+            ctx.startActivity(i);
+            Log.i(WeatherClient.TAG, "projection: opened stock Device Connections");
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(WeatherClient.TAG, "projection: Device Connections unavailable", e);
+            return false;
         }
     }
 

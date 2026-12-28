@@ -2,14 +2,14 @@
   "id": "ccnc-creta",
   "name": "ccNC for Gen5W (Creta Electric)",
   "version": "@VERSION@",
-  "hmgapi": ">=2.0.0-alpha.24",
+  "hmgapi": ">=2.0.0-alpha.28",
   "vehicle": {
-    "read": ["gear.park", "charge.target_ac", "charge.target_dc", "hv.conditioning", "hv.conditioning_active", "hv.ready", "hv.battery_temp_min", "conditioning.state"],
-    "commands": ["charge_target", "conditioning_setting", "conditioning", "ambient_light", "parked_dc", "parked_dog"]
+    "read": ["belt.driver", "belt.passenger", "ignition", "charge.target_ac", "charge.target_dc", "hv.conditioning", "hv.conditioning_active", "hv.ready", "hv.battery_temp_min", "conditioning.state"],
+    "commands": ["charge_current", "charge_schedule", "charge_departure", "utility_mode", "charge_target", "conditioning_setting", "conditioning", "ambient_light", "parked_dc", "parked_ac", "parked_dog"]
   },
   "authors": ["JacobPantuso", "sirishant (Creta Electric and HMG-API hooks)"],
   "license": "MIT (code); fonts, artwork and videos are not MIT: private build",
-  "description": "Experimental Dog Mode and ignition-off DC charging display with separate vehicle permissions, ccNC Home and ccNC apps on the Creta Electric (India, 260902), with ccNC's own volume bar, start-up profile chooser and start-up video, ccNC Climate on the climate and seat keys, no side popups on the right-hand screen ccNC's USB message and native EV warning styling, all as hooks (nothing on /system changes). Each can be switched off in ccNC Setup > General > ccNC System Changes.",
+  "description": "Experimental Dog Mode and ignition-off DC and optional AC charging displays with separate vehicle permissions, ccNC Home and ccNC apps on the Creta Electric (India, 260902), with ccNC's own volume bar, start-up profile chooser and start-up video, ccNC Climate on the climate and seat keys, no side popups on the right-hand screen ccNC's USB message and native EV warning styling, all as hooks (nothing on /system changes). Each can be switched off in ccNC Setup > General > ccNC System Changes.",
   "system": [
     {"model": "SU2IEV", "region": "IND", "firmware": "260902"}
   ],
@@ -36,11 +36,17 @@
     "jar": "hooks.jar",
     "entry": "dev.ccnc.hmgapi.CcncHooks",
     "points": {
+      "androidauto.NavigationStatus.nextTurn": {"mode":"observe","optional":true},
+      "androidauto.NavigationStatus.status": {"mode":"observe","optional":true},
+      "androidauto.Receiver.destroy": {"mode":"observe","optional":true},
+      "androidauto.ReceiverService.disconnected": {"mode":"observe","optional":true},
       "framework.HkmcLoader.automotiveService": {"mode": "observe", "optional": true},
       "framework.MicomVolumePanel.onShowVolumeChanged": {"mode": "replace", "optional": true},
       "framework.MicomVolumePanel.onShowVolumeChangedNew": {"mode": "replace", "optional": true},
       "rightscreen.SplitScreenService.canShowSsOsd": {"mode": "replace", "optional": true},
       "rightscreen.AvOffView.refresh": {"mode": "replace", "optional": true},
+      "rightscreen.ConnectivityView.projectionUpdate": {"mode": "observe", "optional": true},
+      "rightscreen.ConnectivityView.showTimedOsd": {"mode": "replace", "optional": true},
       "rightscreen.ConnectivityView.showConnectedOsd": {"mode": "replace", "optional": true},
       "climate.ClimateManager.openClimate": {"mode": "observe", "optional": true},
       "climate.ClimateManager.openSeats": {"mode": "observe", "optional": true},

@@ -17,7 +17,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 V=${V:-2.1.1-creta.6}
 BASE=${BASE:-2.1.1.4}
 export HMGAPI_SDK=${HMGAPI_SDK:?Set HMGAPI_SDK as described in creta/README.md}
-export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
+export ANDROID_HOME=${ANDROID_HOME:?Set ANDROID_HOME}
 MOD_KEY=${MOD_KEY:?Set MOD_KEY as described in creta/README.md}
 MOD_UUID=${MOD_UUID:?Set MOD_UUID as described in creta/README.md}
 SIGN_KS=${SIGN_KS:?Set SIGN_KS as described in creta/README.md}
@@ -203,7 +203,7 @@ if plan_unit "$CAR_MAP" "$PRODUCT" "$W/v"; then
     check "$PRODUCT: every point the hooks use is mapped" "" "$(plan_unmapped "$W/v" $PLAN_POINTS)"
     check "$PRODUCT: $ID's hooks load" "" "$(printf '%s\n' "$out" | grep "^hooks *$ID won't load" || true)"
     check "$PRODUCT: no optional point skipped on this car" "" "$(printf '%s\n' "$out" | grep -i "skipped\|not on this car" | grep "$ID" || true)"
-    check "$PRODUCT: no safety refusal" "" "$(printf '%s\n' "$out" | grep -i "protected\|safety point\|refus" | grep -v -E '^(safety |vehicle  may conditioning [(]refused unless READY|vehicle  may conditioning_setting [(]in P on verified builds only[.])' || true)"
+    check "$PRODUCT: no safety refusal" "" "$(printf '%s\n' "$out" | grep -i "protected\|safety point\|refus" | grep -v -E '^(safety |vehicle  may conditioning [(]refused unless READY|vehicle  may conditioning_setting [(]on verified builds only[.])' || true)"
     check "$PRODUCT: the root service runs as root" "1" "$(printf '%s\n' "$out" | grep -c "^service  $ID/root as root," || true)"
     check "$PRODUCT: no change to /system" "" "$(printf '%s\n' "$out" | grep "^change   /system" || true)"
 fi

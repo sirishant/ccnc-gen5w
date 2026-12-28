@@ -38,7 +38,7 @@ final class EvUtility {
     /** The car has it: it reports 1 or 2 now, or did before (0 comes and goes while the car starts). */
     static boolean has(Context x) {
         Object m = Car.manager(x, HEV);
-        if (m == null || !Car.hasMethod(m, "setUtilModeSet")) return false;
+        if (m == null) return false;
         int v = flag(x, STATE);
         SharedPreferences p = x.getSharedPreferences("ev_utility", Context.MODE_PRIVATE);
         if (v == OFF || v == ON) {
@@ -65,15 +65,25 @@ final class EvUtility {
     }
 
     private static void turnOn(final Context x, final Host host) {
-        if (flag(x, STATE) != OFF || flag(x, 0x2d) != 1 || !Boolean.TRUE.equals(dev.ccnc.common.Gear.inP(x))) {
-            Notice.warn(x, "Utility Mode requires READY and Park.");
-            return;
-        }
         // The warning stays at 2 after a refused try: one that was there before this try says nothing about it.
         final boolean[] stale = {flag(x, WARNING) == 2};
-        boolean ok = Car.invoke(Car.manager(x, HEV), "setUtilModeSet", new Class<?>[] { int.class }, ON);
-        Log.i(TAG, "ev: utility mode on: setUtilModeSet(2) " + (ok ? "sent" : "failed") + ", state " + flag(x, STATE));
-        if (!ok) { Notice.warn(x, "Couldn't turn on Utility Mode."); return; }
+        if (pending) return;
+        pending = true;
+        new Thread(new Runnable() { public void run() {
+            boolean sent = false;
+            try { sent = hmgapi.client.HmgApi.connect().command("utility_mode", "on").startsWith("ok "); }
+            catch (Exception e) { Log.w(TAG, "Utility Mode via HMG-API: " + e); }
+            final boolean ok = sent;
+            ui.post(new Runnable() { public void run() {
+                pending = false;
+                if (ok) confirm(x, host, stale);
+                else Notice.warn(x, "Utility Mode needs READY, Park and HMG-API permission.");
+            }});
+        }}, "ccnc-ev-utility").start();
+    }
+
+    private static boolean pending;
+    private static void confirm(final Context x, final Host host, final boolean[] stale) {
         askedUntil = android.os.SystemClock.uptimeMillis() + 5000;
         final int n = ++asks;
         final long[] waited = {0};
@@ -85,6 +95,7 @@ final class EvUtility {
             if (st != ON && (w != 2 || stale[0]) && waited[0] < 5000) { ui.postDelayed(this, 500); return; }
             Log.i(TAG, "ev: utility mode state " + st + ", warning " + w + " after " + waited[0] + " ms");
             askedUntil = 0;
+            if (st == ON && w == 0) Notice.show(x, "Utility Mode is on");
             if (st != ON) Notice.warn(x, "Utility Mode didn't turn on. The car must be on and in Park.");
             try { host.refresh(); } catch (Throwable ignored) { }
         } }, 500);

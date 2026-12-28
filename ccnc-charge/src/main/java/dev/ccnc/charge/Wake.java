@@ -4,11 +4,11 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-import dev.ccnc.common.DevMenu;
+import dev.ccnc.common.Charge;
 
 /**
  * Starts bin/chargescreen.sh as root when the car is switched off and when the head unit starts (it may start with the
- * car off). The script waits for a DC charge, and ends by itself when the car is on or another one runs. The green
+ * car off). The script waits for a charge, and ends by itself when the car is on or another one runs. The green
  * ambient light (GlowService) hears of every switch-on and switch-off. EVs only.
  */
 public final class Wake extends BroadcastReceiver {
@@ -24,14 +24,26 @@ public final class Wake extends BroadcastReceiver {
         GlowService.start(c, on ? Boolean.TRUE : off ? Boolean.FALSE : null);
         // After an update only the light: the old version may have been stopped while it was green or off.
         if (installed || ACC.equals(a) && on) return;
-        script("watch", goAsync());   // the process may be stopped once the receiver is done
+        script(c.getApplicationContext(), "watch", goAsync());   // the process may be stopped once the receiver is done
     }
 
     /** done: the broadcast to finish afterwards, or null. */
-    static void script(final String what, final PendingResult done) {
+    static void script(final Context app, final String what, final PendingResult done) {
         new Thread(new Runnable() { @Override public void run() {
-            try { hmgapi.client.HmgApi.connect().command("parked_dc", what); }
-            catch (Exception e) { android.util.Log.w("ccncParked", "DC display refused", e); }
+            try {
+                hmgapi.client.HmgApi api = hmgapi.client.HmgApi.connect();
+                if ("watch".equals(what)) {
+                    try {
+                        if (android.provider.Settings.System.getInt(app.getContentResolver(), Charge.SCREEN_AC, 0) == 1) {
+                            api.command("parked_ac", "watch");
+                            return;
+                        }
+                    } catch (hmgapi.client.HmgApi.HmgApiException | SecurityException denied) {
+                        android.util.Log.w("ccncParked", "AC display unavailable, checking DC permission", denied);
+                    }
+                }
+                api.command("parked_dc", what);
+            } catch (Exception e) { android.util.Log.w("ccncParked", "Charging display unavailable", e); }
             finally { if (done != null) done.finish(); }
         } }, "ccnc-charge-script").start();
     }

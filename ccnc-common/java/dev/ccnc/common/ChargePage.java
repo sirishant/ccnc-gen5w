@@ -36,10 +36,14 @@ public final class ChargePage {
     private final String charging = ko ? "충전 중..." : "Charging...";
 
     private int ink = Color.WHITE, soft = 0xFF8FA3AD, trackColor = 0xFF14202A;
+    private final Paint ready, note;
     private Charge now = new Charge();
     private String soc = "", limit = "";
     private final String[] values = new String[3], labels = new String[3];
-    private int tiles;
+    private int tiles, goal;
+    private float goalX, goalTextX;
+    private String goalText = "";
+    private boolean aboveLimit;
     private float w, titleW, socW, signW, limitX, limitW;
     private final float[] tileX = new float[3];
     private LinearGradient titleG, fillG, glowG;
@@ -48,6 +52,7 @@ public final class ChargePage {
     private long since;
 
     public ChargePage(Context c) {
+        ready = paint(c, Fonts.BOLD, 104); note = paint(c, Fonts.SEMIBOLD, 42);
         title = paint(c, Fonts.BOLD, 116); big = paint(c, Fonts.BOLD, 116); sign = paint(c, Fonts.BOLD, 68);
         value = paint(c, Fonts.SEMIBOLD, 68); label = paint(c, Fonts.REGULAR, 34); mark = paint(c, Fonts.SEMIBOLD, 38);
         bolt.moveTo(30, 0); bolt.lineTo(0, 46); bolt.lineTo(21, 46); bolt.lineTo(13, 82); bolt.lineTo(46, 31); bolt.lineTo(25, 31); bolt.close();
@@ -124,14 +129,42 @@ public final class ChargePage {
         soc = now.soc < 0 ? "" : String.valueOf(now.soc);
         socW = big.measureText(soc);
         signW = sign.measureText("%");
-        limit = now.limit < 0 ? "" : now.limit + "%";
+        goal = RoutePlan.departureTarget(now.route);
+        aboveLimit = goal > now.soc && now.limit > 0 && goal > now.limit;
+        goalX = M + track.width() * goal / 100f;
+        goalText = aboveLimit ? goal + "%" : "";
+        float goalWidth = mark.measureText(goalText);
+        goalTextX = Math.min(goalX - goalWidth / 2, w - M - goalWidth);
+        if (goal > 0) {
+            float space = Math.max(1, w - 2*M - socW - signW - 54);
+            fit(ready, now.route[RoutePlan.DC_TITLE], 104, space);
+            // The warning and the target percentage share a baseline.
+            note.setTextSize(42);
+            if (aboveLimit && goalTextX - M < note.measureText(now.route[RoutePlan.DC_NOTE]) + 30)
+                goalTextX = w - M - goalWidth;
+            fit(note, now.route[RoutePlan.DC_NOTE], 42, aboveLimit ? Math.min(space, goalTextX - M - 30) : space);
+        }
+        limit = now.limit <= 0 || now.limit >= 100 ? "" : now.limit + "%";
         limitX = M + (w - 2 * M) * now.limit / 100f;
         limitW = mark.measureText(limit);
         tiles = 0;
-        if (now.minutes > 0) tile(ko ? "남은 시간" : "Remaining Time", Charge.time(now.minutes, ko));
+        int departure = now.departureMinutes(goal);
+        if (departure > 0) {
+            tile("Est. to departure", Charge.time(departure, ko));
+        } else if (now.minutes > 0 && (goal <= 0 || now.limit < 1 || now.soc < now.limit)) {
+            String timeLabel = goal > 0 && now.limit > 0 ? "Time to " + now.limit + "%"
+                    : ko ? "남은 시간" : "Remaining Time";
+            tile(timeLabel, Charge.time(now.minutes, ko));
+        }
         if (now.range > 0) tile(ko ? "주행 가능 거리" : "Range", now.range + (now.miles ? " mi" : " km"));
         if (now.kw > 0) tile(ko ? "충전 출력" : "Power", Charge.power(now.kw));
         for (int i = 0; i < tiles; i++) tileX[i] = M + i * (w - 2 * M) / 3;
+    }
+
+    private static void fit(Paint paint, String text, float size, float space) {
+        paint.setTextSize(size);
+        float width = paint.measureText(text);
+        if (width > space) paint.setTextSize(size * space / width);
     }
 
     private void tile(String l, String v) { labels[tiles] = l; values[tiles++] = v; }
@@ -149,7 +182,23 @@ public final class ChargePage {
         float s = t % SWEEP_MS / (float) SWEEP_MS;
         titleM.setTranslate(M + titleW * WAVE * s, 0);
         titleG.setLocalMatrix(titleM);
-        c.drawText(charging, M, TITLE_Y, title);
+        boolean reached = goal > 0 && now.soc >= goal && !now.route[RoutePlan.DC_TITLE].isEmpty();
+        boolean dark = Color.red(ink) > 128;
+        int green = dark ? 0xFF52E797 : 0xFF007343;
+        int accent = aboveLimit ? (dark ? 0xFFFFBE54 : 0xFF975100) : green;
+        if (reached) {
+            ready.setColor(green);
+            c.drawText(now.route[RoutePlan.DC_TITLE], M, TITLE_Y, ready);
+        } else c.drawText(charging, M, TITLE_Y, title);
+        if (goal > 0) {
+            note.setColor(aboveLimit ? accent : ink);
+            c.drawText(now.route[RoutePlan.DC_NOTE], M, 276, note);
+            if (aboveLimit) {
+                mark.setColor(accent);
+                c.drawText(goalText, goalTextX, 276, mark);
+                mark.setColor(ink);
+            }
+        }
 
         if (soc.length() > 0) {
             c.drawText("%", w - M - signW, TITLE_Y, sign);
@@ -180,6 +229,17 @@ public final class ChargePage {
             p.setColor(now.soc >= now.limit ? ink & 0xFFFFFF | 0xB0000000 : ink);
             c.drawRect(limitX - 2.5f, BAR_TOP - 12, limitX + 2.5f, BAR_TOP + BAR_H + 12, p);
             c.drawText(limit, Math.min(limitX - limitW / 2, w - M - limitW), BAR_TOP + BAR_H + 56, mark);
+        }
+
+        // A short pin enters from above. The vehicle limit still spans the bar
+        // and carries its percentage below, even when the two values coincide.
+        if (goal > 0) {
+            p.setColor(0xFF102637);
+            c.drawRect(goalX-7, BAR_TOP-13, goalX+7, BAR_TOP+42, p);
+            c.drawCircle(goalX, BAR_TOP-12, 15, p);
+            p.setColor(accent);
+            c.drawRect(goalX-4, BAR_TOP-12, goalX+4, BAR_TOP+39, p);
+            c.drawCircle(goalX, BAR_TOP-12, 12, p);
         }
 
         label.setColor(soft);

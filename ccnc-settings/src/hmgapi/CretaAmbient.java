@@ -16,7 +16,7 @@ final class CretaAmbient {
 
     static void add(Page p) {
         p.drill("Custom ambient colour", () -> "Temporary", q -> {
-            q.note("Choose a colour in Park. Changing the factory colour ends this override.");
+            q.note("Changing the factory colour ends this override.");
             q.button("Release to vehicle", h -> request(h, -1));
             // The command acknowledges dispatch only. Never mark a cached swatch as active.
             q.palette(CustomAmbient.colours(), () -> -1, index -> {
@@ -37,7 +37,6 @@ final class CretaAmbient {
                     check(api.command(LIGHT, "release"), "ok ");
                     result = "Ambient colour control released.";
                 } else {
-                    if (!"1".equals(api.vehicle("gear.park").get("gear.park"))) throw new IOException("Select P first.");
                     check(api.command(LIGHT, "owner_change", "release"), "ok owner_change release");
                     if (a.isFinishing() || a.isDestroyed()) return;
                     String hex = String.format(Locale.US, "%06x", colours[index] & 0xffffff);

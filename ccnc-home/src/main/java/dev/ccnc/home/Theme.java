@@ -1,6 +1,7 @@
 package dev.ccnc.home;
 
 import android.content.Context;
+import dev.ccnc.common.Palette;
 
 import java.util.Calendar;
 
@@ -87,7 +88,7 @@ final class Theme {
     static final Theme DAY = new Theme("day", "Day (light)", true,
             new int[]{0xFFDDE4EA, 0xFFEEF2F5, 0xFFE3EAF0, 0xFFCFD8E0}, 0x80FFFFFF, 0x60FFFFFF, 0x30708090,
             0xD0FFFFFF, 0xB8F2F5F8, 0x0A10202A, 0x26203040, 0x1A203040,
-            0xFF16212A, 0xFF5B6873, 0xFFE07A3C, 0xFF16212A, 0x8016212A, 0xFF16212A, 0x4016212A);
+            Palette.DAY_TEXT, Palette.DAY_SUBTEXT, 0xFFE07A3C, Palette.DAY_TEXT, 0x8016212A, Palette.DAY_TEXT, 0x4016212A);
 
     /** Pseudo-theme: Day, or ccNC Nebula at night (the car's display mode and headlights: DayNight). */
     static final String AUTO = "auto";

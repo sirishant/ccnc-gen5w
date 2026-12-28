@@ -163,9 +163,6 @@ public final class GlowService extends Service implements Runnable {
         idle = charging ? 0 : idle + 1;
         if (idle >= 3) { skip = false; if (saved() == null) misses = 0; }
         boolean still = charging || wanted && idle < 3;   // one odd reading doesn't end it
-        if (dev.ccnc.common.Backend.hmgapi())
-            return wanted = still && ChargeLight.on(this)
-                    && ignition() && Boolean.TRUE.equals(Gear.inP(this));
         return wanted = still && ChargeLight.on(this) && (on != null || ignition()) && !Boolean.FALSE.equals(Gear.inP(this));
     }
 

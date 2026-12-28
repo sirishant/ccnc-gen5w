@@ -72,6 +72,8 @@ public final class MediaNotificationBlocker extends NotificationListenerService 
     /** When the USB debugging popup was last shown (elapsedRealtime): one popup per adb connection. */
     private static volatile long adbShownAt;
 
+    @Override public void onCreate() { super.onCreate(); VolumeOsdService.ensureStarted(this); }
+
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
         try {
             if (SYSTEM.equals(sbn.getPackageName()) && ClimateNotice.DATC_TAG.equals(sbn.getTag()) && sbn.getId() == ClimateNotice.DATC_ID) {
@@ -142,7 +144,9 @@ public final class MediaNotificationBlocker extends NotificationListenerService 
             if ((sbn.getNotification().flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE)) != 0) return;
             ClimateNotice.Match usb = ClimateNotice.matchUsb(this, sbn.getPackageName(), sbn.getNotification());
             cancelNotification(sbn.getPackageName(), sbn.getTag(), sbn.getId());
-            if (usb != null) ClimateNotice.show(this, usb);
+            // When ccNC handles mounts, UsbWatch owns the single result notice.
+            if (usb != null && !dev.ccnc.common.SystemChanges.active(this, "usbfiles"))
+                ClimateNotice.show(this, usb);
             Log.i(TAG, "removed " + sbn.getPackageName() + " tag=" + sbn.getTag() + " id=" + sbn.getId());
         } catch (Throwable t) {
             Log.w(TAG, "could not remove notification", t);

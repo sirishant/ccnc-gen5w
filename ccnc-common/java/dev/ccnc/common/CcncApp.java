@@ -42,9 +42,12 @@ public final class CcncApp extends Application {
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override public void onActivityCreated(Activity a, Bundle b) {}
             @Override public void onActivityResumed(Activity a) {
+                // A first successful read on resume can follow a failed read during creation.
+                // Rebuild labels created with the opposite ink before showing the new background.
+                boolean wasLight = Palette.LIGHT;
                 Themes.apply(a);
                 Integer v = drawn.put(a, Palette.VERSION);
-                if (v != null && v != Palette.VERSION) a.recreate();
+                if (v == null ? wasLight != Palette.LIGHT : v != Palette.VERSION) a.recreate();
             }
             @Override public void onActivityStarted(Activity a) {}
             @Override public void onActivityPaused(Activity a) {}

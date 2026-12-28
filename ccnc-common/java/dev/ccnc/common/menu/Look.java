@@ -55,10 +55,10 @@ public final class Look {
     /** Row titles: ccNC's light grey on dark themes, the theme's ink on light ones. */
     public static int fg() { return Palette.LIGHT ? Palette.TEXT : 0xFFD1D1D1; }
     /** Disabled row title. */
-    public static int fgOff() { return Palette.alpha(fg(), 0x4D); }
+    public static int fgOff() { return Palette.LIGHT ? Palette.HINT : Palette.alpha(fg(), 0x4D); }
     /** Sub text (current value, captions). */
     public static int sub() { return Palette.LIGHT ? Palette.SUBTEXT : 0x80DFEDFE; }
-    public static int subOff() { return Palette.alpha(sub(), Palette.LIGHT ? 0x4D : 0x26); }
+    public static int subOff() { return Palette.LIGHT ? Palette.HINT : Palette.alpha(sub(), 0x26); }
     /** Section headings and their bar. */
     public static int head() { return Palette.LIGHT ? 0xFF4E6378 : 0xFF788CA1; }
     /** Thin separator under each row. */
@@ -68,7 +68,7 @@ public final class Look {
     /** Selected tab fill. */
     public static int selected() { return Palette.LIGHT ? Palette.alpha(Palette.TEXT, 0x14) : 0x1FFFFFFF; }
     /** Text drawn on the accent colour: dark on light accents, white on the rest. */
-    public static int onAccent() { return Palette.lum(Palette.ACCENT) > 0.55f ? 0xFF0B1117 : 0xFFFFFFFF; }
+    public static int onAccent() { return Palette.on(Palette.ACCENT); }
 
     static final int EN = android.R.attr.state_enabled, PR = android.R.attr.state_pressed, SEL = android.R.attr.state_selected;
 

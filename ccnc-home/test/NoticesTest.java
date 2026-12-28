@@ -7,6 +7,9 @@ public final class NoticesTest {
     public static void main(String[] a) {
         is("music", UsbKind.media("Song.MP3"), true);
         is("hidden", UsbKind.media("._Song.mp3"), false);
+        is("Creta update drive", UsbKind.updateDrive("HMGAPI"),true);
+        is("mixed case", UsbKind.updateDrive("hmgapi"),true);
+        is("other", UsbKind.updateDrive("hmgapi.zip"),false);
         is("stick", UsbKind.nemesis("NEMESIS.data"), true);
         is("nemesis only", UsbKind.message(true, false), "USB Connected");
         is("both", UsbKind.message(true, true), "null");

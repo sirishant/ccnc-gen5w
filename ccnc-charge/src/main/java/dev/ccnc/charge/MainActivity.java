@@ -17,8 +17,8 @@ import java.io.InputStreamReader;
 import dev.ccnc.common.Charge;
 
 /**
- * The charging screen on the head unit while the car is off and fast charging (DC). A screen only: bin/chargescreen.sh
- * (started by {@link Wake}) decides when it shows, keeps the display on and gives it back. The script says so in STATUS
+ * The charging screen on the head unit while the car is off and charging: DC, and AC if switched on. A screen only:
+ * bin/chargescreen.sh (started by {@link Wake}) decides when it shows, keeps the display on and gives it back. The script says so in STATUS
  * every 2 seconds; when it says anything but "show", or nothing any more, this closes.
  *
  * Debug builds: "am start -n dev.ccnc.charge/.MainActivity --es demo '76 80 18 272 mi 168'" shows it without a car
@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
             ui.post(new Runnable() { @Override public void run() {
                 if (!shown || closing) return;
                 if (say != SHOW) { close(say == GONE); return; }
-                if (c != null) view.set(c);
+                view.set(c == null ? new Charge() : c);
                 ui.removeCallbacks(tick);   // one from before a short pause may still be coming
                 ui.postDelayed(tick, 2000);
             } });
@@ -79,7 +79,7 @@ public final class MainActivity extends Activity {
     /** gone: the script was killed while the screen was on. "release" gives the car its display back in its place. */
     private void close(boolean gone) {
         closing = true;
-        if (gone) Wake.script("release", null);
+        if (gone) Wake.script(getApplicationContext(), "release", null);
         finish();
     }
 

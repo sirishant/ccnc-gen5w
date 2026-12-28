@@ -39,13 +39,15 @@ public final class Logic {
         return null;
     }
 
-    // The two optional banner hooks only run on a fresh unit boot. Reopening the panel
-    // or restarting RightScreenHome later must not restart this window.
+    // Only the Android Auto connection notice is boot-specific.
     public static final long STARTUP_BANNER_MS = 60000L;
 
-    public static boolean startupBanner(boolean connection, Object[] args, long elapsedMs) {
+    public static boolean projectionOff(boolean updating, Object[] args) {
+        return updating && args != null && args.length == 1 && Integer.valueOf(3000).equals(args[0]);
+    }
+
+    public static boolean startupConnection(Object[] args, long elapsedMs) {
         if (elapsedMs < 0 || elapsedMs >= STARTUP_BANNER_MS || args == null) return false;
-        if (!connection) return args.length == 0;  // AvOffView.refresh, never its page enable
         // SU2IEV India 260902: the second branch loads wireless_osd_connect_device_aa.
         return args.length == 2 && Integer.valueOf(2).equals(args[0])
                 && (args[1] == null || args[1] instanceof String);

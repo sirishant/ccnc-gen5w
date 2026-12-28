@@ -34,10 +34,12 @@ backend=src/standalone
 windows=src/main/java/dev/ccnc/automation/Windows.java
 if [ -n "${HMGAPI_SDK:-}" ]; then
   backend=src/hmgapi
+  client=$(realpath "$HMGAPI_SDK/lib/hmgapi-client.jar")
+  (cd build/classes && jar xf "$client" hmgapi/client)
 fi
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
   -bootclasspath "$PLATFORM" -classpath "$PLATFORM:build/classes" \
-  -d build/classes "$windows" "$backend/AutomationPolicy.java" \
+  -d build/classes "$windows" "$backend/AutomationPolicy.java" "$backend/BeltSource.java" \
   $(find src/main/java "$COMMON/java" build/gen -name '*.java' ! -path src/main/java/dev/ccnc/automation/Windows.java)
 
 "$BT/d8" --min-api 19 --release --lib "$PLATFORM" --output build $(find build/classes -name '*.class')

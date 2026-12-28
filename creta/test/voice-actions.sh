@@ -1,5 +1,5 @@
 #!/bin/bash
-# Exercise the offline question matcher and Park check without a vehicle or microphone.
+# Exercise the offline question matcher without a vehicle or microphone.
 set -eu
 cd "$(dirname "$0")/../../ccnc-voice"
 d=$(mktemp -d)
@@ -56,16 +56,9 @@ class Checks {
         assert "42.5%".equals(EvQuery.SOC.read().big);
         assert "261 km".equals(EvQuery.RANGE.read().big);
         assert "-3 °C".equals(EvQuery.TEMP.read().big);
-        for(String command:new String[]{"climate.fan","seat.heat","ev.conditioning","wheel.heat","ambient.color"})
-            assert EvQuery.needsPark(command);
-        for(String value:new String[]{null,"0","invalid","P","1"}) {
-            HmgApi.values.put("gear.park",value);
-            assert EvQuery.parked()=="1".equals(value);
-        }
         HmgApi.disconnected=true;
-        assert !EvQuery.parked();
         assert "unavailable".equals(EvQuery.SOC.read().big);
-        System.out.println("PASS 39 EV questions, result cards, invalid readings, Park checks and HMG-API disconnect");
+        System.out.println("PASS 39 EV questions, result cards, invalid readings, and HMG-API disconnect");
     }
 }
 JAVA

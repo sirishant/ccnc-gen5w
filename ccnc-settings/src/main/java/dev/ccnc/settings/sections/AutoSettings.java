@@ -422,6 +422,19 @@ final class AutoSettings {
             return sent(EvSection.writeLimit(c, u, key, key == EvSection.DC ? EvSection.TARGET_SOC_QUICK : EvSection.TARGET_SOC_SLOW, v));
         }
         if (now == v) return OK;
+        if (ev && key == 10002) {
+            if (!EvPolicy.choice(key, v)) return REFUSED;
+            try {
+                String reply = hmgapi.client.HmgApi.connect().command("charge_current", String.valueOf(v - 20014));
+                if (!reply.startsWith("ok ")) return REFUSED;
+                for (int i = 0; i < 4; i++) {
+                    Thread.sleep(350);
+                    if (u.fresh(key, 500) == v) return OK;
+                }
+            } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            catch (Exception refused) { return REFUSED; }
+            return SILENT;
+        }
         int res = u.write(key, v, 4000);
         return res == 0 ? OK : res == VehicleSectionUsm.NO_ANSWER ? SILENT : !ev && res == 7 ? CAR_OFF : REFUSED;
     }

@@ -67,7 +67,8 @@ public final class CcncHooks extends ModEntry {
     public void appLoaded(ModContext m, LoadedApp app) {
         String p = app.packageName;
         try {
-            if ("com.android.systemui".equals(app.processName)) {
+            if ("com.google.android.projection.sink".equals(p) && p.equals(app.processName) && app.context != null) RouteHook.install(m, app);
+            else if ("com.android.systemui".equals(app.processName)) {
                 ClassLoader cl = "com.android.systemui".equals(p) ? app.classLoader : systemUiLoader(app);
                 if (cl != null) Consent.install(cl);
             } else if (Logic.CLIMATE_PKG.equals(p)) ClimateKeys.install(app.classLoader);
@@ -242,27 +243,44 @@ public final class CcncHooks extends ModEntry {
                 }
             };
             log("side popups hook " + (mod.hook(cl, "rightscreen.SplitScreenService.canShowSsOsd", h) != null ? "in" : "not in"));
-            if (android.os.SystemClock.elapsedRealtime() >= Logic.STARTUP_BANNER_MS) return;
-            // SU2IEV 260902 has two direct banner paths in addition to the general eligibility
-            // check. AvOffView.show(boolean) enables the page and must still run. Only its
-            // subsequent refresh() posts the timed OSD. The other call is connection OSD only.
-            startupBanner(cl, app, "rightscreen.AvOffView.refresh", false);
-            startupBanner(cl, app, "rightscreen.ConnectivityView.showConnectedOsd", true);
+
+            // On 260902 this no-argument method only posts the Media Off OSD.
+            // Its sibling show(boolean) controls the persistent panel and stays stock.
+            banner(cl, "rightscreen.AvOffView.refresh", new MethodHook() {
+                @Override protected void beforeHookedMethod(Param p) {
+                    if (on(app, "sideosd")) p.setResult(null);
+                }
+            });
+            // The connectivity view uses the same display method for the 3 s
+            // muted projection banner and 5 s media updates. Keep the latter.
+            final ThreadLocal<int[]> updates = new ThreadLocal<int[]>() {
+                @Override protected int[] initialValue() { return new int[1]; }
+            };
+            banner(cl, "rightscreen.ConnectivityView.projectionUpdate", new MethodHook() {
+                @Override protected void beforeHookedMethod(Param p) { updates.get()[0]++; }
+                @Override protected void afterHookedMethod(Param p) {
+                    int[] d = updates.get();
+                    if (d[0] > 0) d[0]--;
+                }
+            });
+            banner(cl, "rightscreen.ConnectivityView.showTimedOsd", new MethodHook() {
+                @Override protected void beforeHookedMethod(Param p) {
+                    if (Logic.projectionOff(updates.get()[0] > 0, p.args) && on(app, "sideosd")) p.setResult(null);
+                }
+            });
+            banner(cl, "rightscreen.ConnectivityView.showConnectedOsd", new MethodHook() {
+                @Override protected void beforeHookedMethod(Param p) {
+                    if (Logic.startupConnection(p.args, android.os.SystemClock.elapsedRealtime())
+                            && on(app, "sideosd")) p.setResult(null);
+                }
+            });
         }
 
-        static void startupBanner(ClassLoader cl, final Context app, final String point, final boolean connection) {
+        static void banner(ClassLoader cl, String point, MethodHook hook) {
             try {
-                if (!Points.has(point)) return;
-                mod.hook(cl, point, new MethodHook() {
-                    @Override protected void beforeHookedMethod(Param p) {
-                        if (!Logic.startupBanner(connection, p.args, android.os.SystemClock.elapsedRealtime())
-                                || !on(app, "sideosd")) return;
-                        p.setResult(null);
-                        log(connection ? "startup banner skipped: Android Auto connected" : "startup banner skipped: Media Off");
-                    }
-                });
+                if (Points.has(point)) mod.hook(cl, point, hook);
             } catch (Throwable t) {
-                mod.error("startup banner stays stock: " + point, t);
+                mod.error("banner stays stock: " + point, t);
             }
         }
     }

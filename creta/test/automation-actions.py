@@ -35,12 +35,12 @@ class Dispatcher {
     static boolean on(int a){return a != 0;}
     static Result command(Object... a){sent++; return new Result(true,null);}
 """ + ''.join('    static Result ' + name + '(Object... a){sent++; return new Result(true,null);}\n'
-              for name in ['window','airflow','app','play','volume','source']) + actions[
+              for name in ['set','window','airflow','app','play','volume','source']) + actions[
     actions.index('    static final class Result'):actions.index('    /** An "if" step')
 ] + """
     public static void main(String[] args) {
         Context c = new Context();
-        String[] steps={"window","airflow","app","play","volume","source","wheel","fan","ac","battery",
+        String[] steps={"set","window","airflow","app","play","volume","source","wheel","fan","ac","battery",
             "seat_heat","seat_vent","notice","climate","temp","defrost","sync","driver_only"};
         for(String s : steps) assert run(c,new Model.Step(s)).ok : s;
         assert sent == steps.length;

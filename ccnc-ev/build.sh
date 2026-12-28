@@ -23,8 +23,10 @@ cp -R src/main/assets/. build/assets/
   --min-sdk-version 19 --target-sdk-version "${TARGET_SDK:-19}" ${DEBUGGABLE:+--debug-mode} \
   --java build/gen build/res/*.flat
 
+client=$(realpath "$HMGAPI_SDK/lib/hmgapi-client.jar")
+(cd build/classes && jar xf "$client" hmgapi/client)
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
-  -bootclasspath "$PLATFORM" -classpath "$PLATFORM" \
+  -bootclasspath "$PLATFORM" -classpath "$PLATFORM:build/classes" \
   -d build/classes $(find src/main/java "$COMMON/java" build/gen -name '*.java')
 
 "$BT/d8" --min-api 19 --release --lib "$PLATFORM" --output build $(find build/classes -name '*.class')

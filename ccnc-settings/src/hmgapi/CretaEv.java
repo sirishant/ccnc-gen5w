@@ -185,6 +185,7 @@ final class CretaEv {
     }
 
     private void charging(Page p) {
+        EvSection.chargeScreen(p);
         light(p);
         read(p.host());
         p.heading("Max. % Charge");
@@ -245,7 +246,7 @@ final class CretaEv {
         if (limitSerial[slot] != seq || pendingLimit[slot] < 0) return;
         android.os.AsyncTask.SERIAL_EXECUTOR.execute(() -> {
             int percent = -1;
-            try { percent = EvPolicy.percent(api.vehicle(key).get(key)); }
+            try { percent = EvPolicy.reported(api.vehicle(key).get(key)); }
             catch (Exception unavailable) { Log.w(TAG, "Charge limit readback " + key, unavailable); }
             final int actual = percent;
             h.activity().runOnUiThread(() -> {
@@ -264,10 +265,13 @@ final class CretaEv {
     }
 
     private void limit(Page p, String label, String key) {
-        if (EvPolicy.percent(values.get(key)) < 0) {
+        int current = EvPolicy.reported(values.get(key));
+        if (current < 0) {
             p.info(label, loading ? "Reading…" : "Unavailable");
             return;
         }
+        if (EvPolicy.percent(values.get(key)) < 0)
+            p.info(label + " in the car", current + "%");
         p.choice(label, LIMITS, () -> {
             int requested = pendingLimit[AC.equals(key) ? 0 : 1];
             int percent = requested >= 0 ? requested : EvPolicy.percent(values.get(key));
@@ -337,10 +341,7 @@ final class CretaEv {
         new Thread(() -> {
             String message = null;
             try {
-                // The conditioning mode switch and stock menu choices still require Park.
-                if (!STATE.equals(reading) && !"1".equals(api.vehicle("gear.park").get("gear.park"))) {
-                    message = "Select P before changing EV settings.";
-                } else if (h.activity().isFinishing() || h.activity().isDestroyed()) {
+                if (h.activity().isFinishing() || h.activity().isDestroyed()) {
                     return;
                 } else if (STATE.equals(reading)) {
                     // HMG-API owns the route request, timeout, approval and warm-pack refusal.
@@ -363,7 +364,13 @@ final class CretaEv {
                 } else if (reading == null) {
                     if (!EvPolicy.choice(key, desired) || !EvPolicy.choice(key, table.known(key))) return;
                     if (desired == table.known(key)) return;
-                    app.sendBroadcast(intent("SET", key).putExtra("statusValue", desired));
+                    if (key == 10002) {
+                        // EV3 ssearch.b: 20014, 20015, 20016 map to 0, 1, 2.
+                        String reply = api.command("charge_current", String.valueOf(desired - 20014));
+                        if (!reply.startsWith("ok ")) throw new java.io.IOException(reply);
+                    } else {
+                        app.sendBroadcast(intent("SET", key).putExtra("statusValue", desired));
+                    }
                     for (int i = 0; i < 5 && table.known(key) != desired; ++i) {
                         Thread.sleep(350);
                         app.sendBroadcast(intent("GET", key));

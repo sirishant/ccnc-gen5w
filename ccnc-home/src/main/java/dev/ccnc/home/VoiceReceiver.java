@@ -56,7 +56,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
                             card.putString("sub", o.text);
                             card.putIntArray("swatch", o.swatch);
                             finish(r, qa[0], over, ok ? 1 : 2, ok ? "Requested " + o.text + "." :
-                                "Check Park and the ambient light setting.", ok ? card : null);
+                                "Check the ambient light setting.", ok ? card : null);
                         } });
                     } }, "ccncAmbientVoice").start();
                     return;
